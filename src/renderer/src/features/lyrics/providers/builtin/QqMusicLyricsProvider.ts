@@ -1,7 +1,7 @@
 import {decryptQrcHex} from '@applemusic-like-lyrics/lyric';
 import type {LyricsCandidate, ProviderLyricsPayload, TrackLyricsQuery} from '../../domain/types';
 import type {LyricsProvider} from '../LyricsProvider';
-import {decodeBase64Text, fetchJson, providerFetch, rankProviderCandidates, searchKeywordVariants, type LyricsFetch} from './shared';
+import {decodeBase64Text, fetchJson, providerFetch, searchKeywordVariants, type UnrankedLyricsCandidate, type LyricsFetch} from './shared';
 
 interface QqSong {
     mid?: string;
@@ -57,14 +57,14 @@ export class QqMusicLyricsProvider implements LyricsProvider {
     constructor(private readonly request: LyricsFetch = providerFetch) {}
 
     async search(query: TrackLyricsQuery, signal: AbortSignal): Promise<LyricsCandidate[]> {
-        return searchKeywordVariants(query, signal, keywords => this.searchKeyword(query, keywords, signal));
+        return searchKeywordVariants(query, signal, keywords => this.searchKeyword(keywords, signal));
     }
 
-    private async searchKeyword(query: TrackLyricsQuery, keywords: string, signal: AbortSignal): Promise<LyricsCandidate[]> {
+    private async searchKeyword(keywords: string, signal: AbortSignal): Promise<UnrankedLyricsCandidate[]> {
         let musicuError: unknown;
         try {
             const songs = await this.searchMusicu(keywords, signal);
-            const candidates = this.toCandidates(query, songs);
+            const candidates = this.toCandidates(songs);
             if (candidates.length) return candidates;
         } catch (error) {
             if (signal.aborted) throw error;
@@ -72,7 +72,7 @@ export class QqMusicLyricsProvider implements LyricsProvider {
         }
 
         try {
-            return this.toCandidates(query, await this.searchLegacy(keywords, signal));
+            return this.toCandidates(await this.searchLegacy(keywords, signal));
         } catch (error) {
             if (signal.aborted) throw error;
             if (musicuError) {
@@ -130,8 +130,8 @@ export class QqMusicLyricsProvider implements LyricsProvider {
         return response.data.song.list;
     }
 
-    private toCandidates(query: TrackLyricsQuery, songs: QqSong[]): LyricsCandidate[] {
-        return rankProviderCandidates(query, songs.flatMap(song => {
+    private toCandidates(songs: QqSong[]): UnrankedLyricsCandidate[] {
+        return songs.flatMap(song => {
             const mid = song.mid ?? song.songmid;
             const title = song.name ?? song.songname;
             if (!mid || !title) return [];
@@ -145,7 +145,7 @@ export class QqMusicLyricsProvider implements LyricsProvider {
                 capabilities: {lineTimed: true, wordTimed: true, translation: true, romanization: true},
                 providerData: {songmid: mid, songid: song.id ?? song.songid} satisfies QqProviderData
             }];
-        }));
+        });
     }
 
     async fetch(candidate: LyricsCandidate, signal: AbortSignal): Promise<ProviderLyricsPayload> {

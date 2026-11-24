@@ -256,3 +256,27 @@ it('网易云组合关键词先于纯标题，三十条入口合并候选并保�
     expect(rows).toHaveLength(2);
     expect(rows.find(row=>row.candidateId==='2')?.identityScore).toBe(0);
 });
+
+it('空白标题返回空候选，响应解析错误中止后续关键词', async () => {
+    const request = vi.fn(async () => new Response('invalid JSON', {status:200}));
+    const provider = new NeteaseLyricsProvider(request);
+    await expect(provider.search({...query,title:'  '},new AbortController().signal)).resolves.toEqual([]);
+    expect(request).not.toHaveBeenCalled();
+    await expect(provider.search(query,new AbortController().signal)).rejects.toThrow(SyntaxError);
+    expect(request).toHaveBeenCalledTimes(1);
+});
+
+it('酷狗拒绝失败状态并使用歌曲 hash 对主备结果去重', async () => {
+    const request = vi.fn(async (input: RequestInfo | URL) => {
+        const url = new URL(String(input));
+        if (url.hostname === 'mobiles.kugou.com') {
+            return url.searchParams.get('keyword') === 'Song Artist'
+                ? jsonResponse({status:1,data:{info:[{hash:'same',album_audio_id:123,songname:'Song',duration:180}]}})
+                : jsonResponse({status:0,data:{info:[{hash:'invalid'}]}});
+        }
+        return jsonResponse({status:1,data:{lists:[{FileHash:'same',SongName:'Song',Duration:180}]}});
+    });
+    const rows = await new KugouLyricsProvider(request).search(query,new AbortController().signal);
+    expect(rows.map(row=>row.candidateId)).toEqual(['same']);
+    expect(request).toHaveBeenCalledTimes(3);
+});

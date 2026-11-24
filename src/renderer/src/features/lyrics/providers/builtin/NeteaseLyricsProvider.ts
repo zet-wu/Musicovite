@@ -1,6 +1,6 @@
 import type {LyricsCandidate, ProviderLyricsPayload, TrackLyricsQuery} from '../../domain/types';
 import type {LyricsProvider} from '../LyricsProvider';
-import {fetchJson, providerFetch, rankProviderCandidates, splitArtists, searchKeywordVariants, type LyricsFetch} from './shared';
+import {fetchJson, providerFetch, splitArtists, searchKeywordVariants, type UnrankedLyricsCandidate, type LyricsFetch} from './shared';
 
 interface NeteaseSong {
     id: number;
@@ -37,10 +37,10 @@ export class NeteaseLyricsProvider implements LyricsProvider {
     constructor(private readonly request: LyricsFetch = providerFetch) {}
 
     async search(query: TrackLyricsQuery, signal: AbortSignal): Promise<LyricsCandidate[]> {
-        return searchKeywordVariants(query, signal, keywords => this.searchKeyword(query, keywords, signal));
+        return searchKeywordVariants(query, signal, keywords => this.searchKeyword(keywords, signal));
     }
 
-    private async searchKeyword(query: TrackLyricsQuery, keywords: string, signal: AbortSignal): Promise<LyricsCandidate[]> {
+    private async searchKeyword(keywords: string, signal: AbortSignal): Promise<UnrankedLyricsCandidate[]> {
         const url = new URL('https://music.163.com/api/search/get/web');
         url.search = new URLSearchParams({s: keywords, type: '1', offset: '0', total: 'true', limit: '30'}).toString();
         const response = await fetchJson<NeteaseSearchResponse>(this.request, url.toString(), signal, {
@@ -48,7 +48,7 @@ export class NeteaseLyricsProvider implements LyricsProvider {
         });
         const songs = response.result?.songs ?? [];
 
-        return rankProviderCandidates(query, songs.map(song => ({
+        return songs.map(song => ({
             providerId: this.id,
             candidateId: String(song.id),
             title: song.name,
@@ -57,7 +57,7 @@ export class NeteaseLyricsProvider implements LyricsProvider {
             durationMs: song.dt ?? song.duration,
             capabilities: {lineTimed: true, wordTimed: true, translation: true, romanization: true},
             providerData: {songId: song.id}
-        })));
+        }));
     }
 
     async fetch(candidate: LyricsCandidate, signal: AbortSignal): Promise<ProviderLyricsPayload> {

@@ -3,6 +3,8 @@ import type {LyricsCandidate, TrackLyricsQuery} from '../../domain/types';
 import {rankLyricsCandidates} from '../../domain/candidateMatching';
 import {lyricsGateway} from '@/infrastructure/electron';
 
+export type UnrankedLyricsCandidate = Omit<LyricsCandidate, 'identityScore' | 'qualityScore'>;
+
 export type LyricsFetch = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 
 interface ProviderRequestPolicy {
@@ -212,7 +214,7 @@ function abortableDelay(milliseconds: number, signal: AbortSignal): Promise<void
 
 export function rankProviderCandidates(
     query: TrackLyricsQuery,
-    candidates: Array<Omit<LyricsCandidate, 'identityScore' | 'qualityScore'>>
+    candidates: UnrankedLyricsCandidate[]
 ): LyricsCandidate[] {
     return rankLyricsCandidates(query, candidates);
 }
@@ -242,19 +244,11 @@ export function searchKeywords(query: TrackLyricsQuery): string[] {
     return [...new Set([...(artist ? titles.map(title => `${title} ${artist}`) : []), ...titles])];
 }
 
-export async function searchKeywordVariants(query: TrackLyricsQuery, signal: AbortSignal, search: (keywords: string) => Promise<LyricsCandidate[]>): Promise<LyricsCandidate[]> {
-    const rows = new Map<string, LyricsCandidate>();
-    let lastError: unknown;
-    let succeeded = false;
+export async function searchKeywordVariants(query: TrackLyricsQuery, signal: AbortSignal, search: (keywords: string) => Promise<UnrankedLyricsCandidate[]>): Promise<LyricsCandidate[]> {
+    const rows = new Map<string, UnrankedLyricsCandidate>();
     for (const keywords of searchKeywords(query)) {
-        try {
-            for (const candidate of await search(keywords)) if (!rows.has(candidate.candidateId)) rows.set(candidate.candidateId, candidate);
-            succeeded = true;
-        } catch (error) {
-            if (signal.aborted) throw error;
-            lastError = error;
-        }
+        if (signal.aborted) throw signal.reason;
+        for (const candidate of await search(keywords)) if (!rows.has(candidate.candidateId)) rows.set(candidate.candidateId, candidate);
     }
-    if (!succeeded) throw lastError;
     return rankProviderCandidates(query, [...rows.values()]);
 }

@@ -4,17 +4,18 @@ import {
     decodeBase64Bytes,
     fetchJson,
     providerFetch,
-    rankProviderCandidates,
     splitArtists,
     searchKeywordVariants,
-    type LyricsFetch
+    type UnrankedLyricsCandidate, type LyricsFetch
 } from './shared';
 
 interface KugouSearchResponse {
+    status?: number;
     data?: {lists?: KugouWebSong[]};
 }
 
 interface KugouMobileSearchResponse {
+    status?: number;
     data?: {info?: KugouMobileSong[]};
 }
 
@@ -67,19 +68,18 @@ export class KugouLyricsProvider implements LyricsProvider {
         return searchKeywordVariants(query, signal, keywords => this.searchKeyword(query, keywords, signal));
     }
 
-    private async searchKeyword(query: TrackLyricsQuery, keywords: string, signal: AbortSignal): Promise<LyricsCandidate[]> {
+    private async searchKeyword(query: TrackLyricsQuery, keywords: string, signal: AbortSignal): Promise<UnrankedLyricsCandidate[]> {
         try {
             const rows = await this.searchMobile(query, keywords, signal);
             if (rows.length) return rows;
-            return this.searchWeb(query, keywords, signal);
         } catch (error) {
             if (signal.aborted) throw error;
             console.warn('⚠️ Lyrics: 酷狗移动搜索失败，尝试网页接口', error);
-            return this.searchWeb(query, keywords, signal);
         }
+        return this.searchWeb(query, keywords, signal);
     }
 
-    private async searchMobile(query: TrackLyricsQuery, keywords: string, signal: AbortSignal): Promise<LyricsCandidate[]> {
+    private async searchMobile(query: TrackLyricsQuery, keywords: string, signal: AbortSignal): Promise<UnrankedLyricsCandidate[]> {
         const url = new URL('https://mobiles.kugou.com/api/v3/search/song');
         url.search = new URLSearchParams({
             format: 'json',
@@ -96,17 +96,18 @@ export class KugouLyricsProvider implements LyricsProvider {
         const response = await fetchJson<KugouMobileSearchResponse>(this.request, url.toString(), signal, {
             headers: {Accept: 'application/json', Referer: 'https://www.kugou.com/'}
         });
-        return rankProviderCandidates(query, (response.data?.info ?? []).map(song => this.toCandidate(query, {
+        if (response.status !== undefined && response.status !== 1) throw new Error(`酷狗移动搜索失败: ${response.status}`);
+        return (response.data?.info ?? []).map(song => this.toCandidate(query, {
             hash: song.hash,
             title: song.songname,
             artist: song.singername,
             album: song.album_name,
             duration: song.duration,
-            candidateId: song.album_audio_id ? String(song.album_audio_id) : song.hash
-        })));
+            candidateId: song.hash
+        }));
     }
 
-    private async searchWeb(query: TrackLyricsQuery, keywords: string, signal: AbortSignal): Promise<LyricsCandidate[]> {
+    private async searchWeb(query: TrackLyricsQuery, keywords: string, signal: AbortSignal): Promise<UnrankedLyricsCandidate[]> {
         const url = new URL('https://songsearch.kugou.com/song_search_v2');
         url.search = new URLSearchParams({
             keyword: keywords,
@@ -117,13 +118,14 @@ export class KugouLyricsProvider implements LyricsProvider {
             headers: {Accept: 'application/json', Referer: 'https://www.kugou.com/'}
         });
 
-        return rankProviderCandidates(query, (response.data?.lists ?? []).map(song => this.toCandidate(query, {
+        if (response.status !== undefined && response.status !== 1) throw new Error(`酷狗网页搜索失败: ${response.status}`);
+        return (response.data?.lists ?? []).map(song => this.toCandidate(query, {
             hash: song.FileHash,
             title: song.SongName ?? song.FileName,
             artist: song.SingerName,
             album: song.AlbumName,
             duration: song.Duration
-        })));
+        }));
     }
 
     private toCandidate(query: TrackLyricsQuery, song: {
