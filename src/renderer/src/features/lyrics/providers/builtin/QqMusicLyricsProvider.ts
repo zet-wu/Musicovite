@@ -1,7 +1,7 @@
 import {decryptQrcHex} from '@applemusic-like-lyrics/lyric';
 import type {LyricsCandidate, ProviderLyricsPayload, TrackLyricsQuery} from '../../domain/types';
 import type {LyricsProvider} from '../LyricsProvider';
-import {decodeBase64Text, fetchJson, providerFetch, rankProviderCandidates, type LyricsFetch} from './shared';
+import {decodeBase64Text, fetchJson, providerFetch, rankProviderCandidates, searchKeywordVariants, type LyricsFetch} from './shared';
 
 interface QqSong {
     mid?: string;
@@ -57,7 +57,10 @@ export class QqMusicLyricsProvider implements LyricsProvider {
     constructor(private readonly request: LyricsFetch = providerFetch) {}
 
     async search(query: TrackLyricsQuery, signal: AbortSignal): Promise<LyricsCandidate[]> {
-        const keywords = [query.title, ...query.artists].join(' ');
+        return searchKeywordVariants(query, signal, keywords => this.searchKeyword(query, keywords, signal));
+    }
+
+    private async searchKeyword(query: TrackLyricsQuery, keywords: string, signal: AbortSignal): Promise<LyricsCandidate[]> {
         let musicuError: unknown;
         try {
             const songs = await this.searchMusicu(keywords, signal);
@@ -88,7 +91,7 @@ export class QqMusicLyricsProvider implements LyricsProvider {
                     query: keywords,
                     search_type: 0,
                     page_num: 1,
-                    num_per_page: 20
+                    num_per_page: 30
                 }
             }
         };
@@ -109,7 +112,7 @@ export class QqMusicLyricsProvider implements LyricsProvider {
         const url = new URL('https://c.y.qq.com/soso/fcgi-bin/search_for_qq_cp');
         url.search = new URLSearchParams({
             w: keywords,
-            n: '20',
+            n: '30',
             p: '1',
             format: 'json',
             remoteplace: 'txt.yqq.song',

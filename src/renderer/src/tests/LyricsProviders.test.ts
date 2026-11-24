@@ -95,7 +95,7 @@ describe('bundled lyrics providers', () => {
             'music.search.SearchCgiService': {
                 module: 'music.search.SearchCgiService',
                 method: 'DoSearchForQQMusicDesktop',
-                param: {query: 'Song Artist', search_type: 0, page_num: 1, num_per_page: 20}
+                param: {query: 'Song Artist', search_type: 0, page_num: 1, num_per_page: 30}
             }
         });
 
@@ -104,7 +104,7 @@ describe('bundled lyrics providers', () => {
             lyrics: '[0,100]S(0,100)',
             romanizationQrc: '[0,100]Song(0,100)'
         });
-        expect(request).toHaveBeenCalledTimes(2);
+        expect(request).toHaveBeenCalledTimes(3);
         expect(new Headers(request.mock.calls[1][1]?.headers).get('referer')).toBe('https://y.qq.com/');
     });
 
@@ -127,7 +127,7 @@ describe('bundled lyrics providers', () => {
         expect(candidates[0].providerData).toEqual({songmid: 'legacy-mid', songid: 456});
         await expect(provider.fetch(candidates[0], new AbortController().signal))
             .resolves.toMatchObject({kind: 'qrc', lyrics: '[0,100]S(0,100)'});
-        expect(request).toHaveBeenCalledTimes(3);
+        expect(request).toHaveBeenCalledTimes(5);
         expect(String(request.mock.calls[1][0])).toContain('search_for_qq_cp');
     });
 
@@ -197,7 +197,7 @@ describe('bundled lyrics providers', () => {
         const candidates = await provider.search(query, signal);
 
         await expect(provider.fetch(candidates[0], signal)).rejects.toThrow('24001');
-        expect(request).toHaveBeenCalledTimes(4);
+        expect(request).toHaveBeenCalledTimes(5);
         expect(request.mock.calls.some(call => String(call[0]).includes('fcg_query_lyric_new'))).toBe(false);
     });
 
@@ -221,8 +221,8 @@ describe('bundled lyrics providers', () => {
 
         const payload = await provider.fetch(candidates[0], signal);
         expect(payload.kind).toBe('krc');
-        expect(String(request.mock.calls[2][0])).toContain('id=lyric');
-        expect(request).toHaveBeenCalledTimes(3);
+        expect(String(request.mock.calls[3][0])).toContain('id=lyric');
+        expect(request).toHaveBeenCalledTimes(4);
     });
 
     it('酷狗移动搜索失败时回退网页接口', async () => {
@@ -238,6 +238,21 @@ describe('bundled lyrics providers', () => {
         const candidates = await provider.search(query, new AbortController().signal);
 
         expect(candidates[0].providerData).toMatchObject({hash: 'fallback'});
-        expect(request).toHaveBeenCalledTimes(4);
+        expect(request).toHaveBeenCalledTimes(8);
     });
+});
+
+it('网易云组合关键词先于纯标题，三十条入口合并候选并保留时长过滤', async () => {
+    const keywords: string[] = [];
+    const request = vi.fn(async (input: RequestInfo | URL) => {
+        const url = new URL(String(input));
+        expect(url.pathname).toBe('/api/search/get/web');
+        expect(url.searchParams.get('limit')).toBe('30');
+        keywords.push(url.searchParams.get('s')!);
+        return jsonResponse({result:{songs:[{id:1,name:'Song',ar:[{name:'Artist'}],dt:180000},{id:2,name:'Song',dt:210000}]}});
+    });
+    const rows = await new NeteaseLyricsProvider(request).search(query,new AbortController().signal);
+    expect(keywords).toEqual(['Song Artist','Song']);
+    expect(rows).toHaveLength(2);
+    expect(rows.find(row=>row.candidateId==='2')?.identityScore).toBe(0);
 });
