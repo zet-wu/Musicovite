@@ -1,75 +1,96 @@
-# 歌词系统架构
+# 歌词架构
 
-Musicovite 的歌词管线以 TTML 作为唯一 canonical 表示，并使用 AMLL Core 作为播放详情页唯一歌词渲染器。来源原始格式只存在于采集与归一化边界内，不会成为长期运行时模型或持久化格式。
+Musicovite 在内部和本地持久化时统一使用 **TTML** 格式，播放详情页统一使用 **AMLL Core** 渲染。无论歌词来自本地文件、音频内嵌标签还是在线平台（LRC / YRC / QRC / KRC），进入系统后都会先转换成 TTML，后续缓存、渲染和编辑都只处理这一份格式。
 
 ## 数据流
 
 ```text
-本地 / 内嵌 / bundled provider
-          │
-          ▼
-TTML / LRC / YRC / QRC / KRC payload
-          │
-          ▼
-LyricsNormalizer
-          │
-          ├── 完整 TTMLResult（编辑真相）
-          ├── AMLL render projection（渲染视图）
-          └── canonical TTML 文本（持久化）
-                         │
-                         ▼
-                    AMLL Core
+本地文件 / 音频内嵌 / 在线来源
+              │
+              ▼
+   TTML / LRC / YRC / QRC / KRC
+              │
+              ▼
+       LyricsNormalizer
+              │
+              ├── 完整 TTML 结构（保存和后续编辑的基准）
+              ├── AMLL 渲染数据（按显示设置实时生成）
+              └── TTML 文本文件（落盘到 userData/lyrics/）
+                             │
+                             ▼
+                         AMLL Core
 ```
 
-- TTML、LRC、YRC、QRC 使用 AMLL 官方 parser；KRC 是唯一的私有格式适配器，解析后立即生成 TTML。
-- LRC 只保留行级时间，不伪造逐字时间。
-- 翻译和音译按时间轴单调匹配，无法可靠匹配的辅助行不会通过文本猜测强行合并。
-- Ruby、背景声、对唱、agent 和 metadata 保留在完整 TTML 结构中；渲染投影可以从它重新生成。
+转换规则：
 
-## 模块职责
+- TTML、LRC、YRC、QRC 使用 AMLL 官方解析器；KRC 由仓库内的专用适配器解析并直接转为 TTML。
+- 普通 LRC 只保留行级时间戳，不会伪造逐字时间。
+- 翻译和罗马音按时间轴顺序匹配；时间对不上的辅助行不会靠猜文本强行合并。
+- Ruby 注音、背景声、对唱、演唱者（agent）和元数据都完整保存在 TTML 结构中；渲染数据随时可以从这份完整结构重新生成。
 
-- `features/lyrics/domain/`：canonical 文档、来源、候选和查询类型。
-- `features/lyrics/format/`：AMLL 格式归一化、辅助歌词合并和 KRC 适配。
-- `features/lyrics/providers/`：内部 provider SPI，以及 AMLL、网易、QQ、酷狗四个内置实现。
-- `features/lyrics/sources/`：本地与内嵌歌词入口。
-- `features/lyrics/service/`：自动加载顺序、搜索会话、取消和应用候选。
-- `features/lyrics/ui/`：AMLL Core 生命周期与统一来源选择器。
-- `src/main/services/lyrics/LyricsPersistenceService.ts`：canonical TTML 和歌曲绑定持久化。
+## 模块分工
 
-Renderer 不直接访问文件系统。canonical 文件和绑定通过 preload 暴露的歌词 IPC 访问，存放在 Electron `userData/lyrics/` 下。`canonical/` 保存 TTML，`bindings.json` 保存来源和歌曲绑定；清除绑定不会删除 canonical 文件。
+- `features/lyrics/domain/`：TTML 文档结构、来源、候选和查询类型定义。
+- `features/lyrics/format/`：各格式转 TTML、辅助轨（翻译/音译）合并和 KRC 适配。
+- `features/lyrics/providers/`：在线歌词接口定义及四个内置实现（AMLL、网易云、QQ 音乐、酷狗）。
+- `features/lyrics/sources/`：本地外置歌词与音频内嵌歌词读取。
+- `features/lyrics/service/`：自动匹配优先级、搜索会话、请求取消和候选应用。
+- `features/lyrics/ui/`：AMLL Core 挂载生命周期与统一来源选择器。
+- `src/main/services/lyrics/LyricsPersistenceService.ts`：主进程歌词文件与歌曲绑定读写。
+
+渲染进程不直接读写磁盘，而是通过 `preload` 暴露的歌词 IPC 存取 `userData/lyrics/`：
+
+- `userData/lyrics/canonical/`：保存转换后的 TTML 文件。
+- `userData/lyrics/bindings.json`：记录歌曲与歌词来源的绑定关系；清除绑定不会删除已保存的 TTML 文件。
 
 ## 来源优先级与手动绑定
 
-手动绑定始终优先。已保存的 canonical 歌词在再次播放时直接使用，手动绑定与自动匹配的逐行、逐字歌词都不会重新联网。首次自动匹配按质量选择：本地、内嵌的逐字歌词可以直接使用；本地或内嵌只有逐行歌词时，匹配分数达到阈值的在线逐字歌词优先。在线候选不合格或只能提供逐行歌词时，继续保留本地/内嵌结果。四个 provider 统一实现 `search` 与 `fetch`，并接受 `AbortSignal`；切歌或关闭选择器时会取消旧请求，单个 provider 失败不会中断播放或其他来源。桌面歌词的在线加载不阻塞播放切歌，旧歌曲请求的结果会在切歌后丢弃。
+加载歌词按以下顺序决策：
 
-在线 provider 不在 renderer 中直接跨域请求。请求通过 preload 进入主进程的歌词专用域名白名单通道，仅允许已登记来源、GET/POST 和有限请求头，同时保留请求取消。酷狗使用有效证书的 `songsearch.kugou.com` 搜索接口；QQ 优先使用 `musicu.fcg` 的 `music.search.SearchCgiService` 搜索歌曲，业务错误或空列表时回退 `search_for_qq_cp`；歌词仍使用 `musicu` 获取逐字或加密内容，并以网页歌词接口回退。
+1. **手动绑定最高优先**：用户在来源选择器中选定某条候选后，会保存 `manuallySelected` 绑定并立即刷新显示。除非用户主动点击“清除绑定”或“重新自动匹配”，否则始终使用该绑定。
+2. **已有缓存直接使用**：已经保存过 TTML 的歌曲再次播放时直接读取本地缓存，无论是手动绑定还是自动匹配的结果，都不会重复联网请求。
+3. **首次自动匹配按质量择优**：
+   - 本地或内嵌已有逐字歌词 → 直接使用。
+   - 本地或内嵌只有逐行歌词 → 联网查找，如果在线逐字歌词的匹配分数达标则优先用在线版，否则保留本地/内嵌版本。
 
-手动选择候选会保存 `manuallySelected` binding，并立即刷新当前歌词。该绑定优先于自动匹配，只有用户执行“清除绑定”或“重新自动匹配”后才退出。统一来源选择器可从单曲右键菜单和播放详情歌词区域右键菜单进入，并按当前、本地、内嵌及四个 provider 分栏显示独立加载与错误状态。
+四个在线 provider 统一实现 `search` / `fetch` 并支持 `AbortSignal`：切歌或关闭选择器时立即取消旧请求，单个平台报错不影响播放或其他平台。桌面歌词的在线加载不会阻塞切歌，旧歌曲晚到的结果会被直接丢弃。
 
-AMLL 文字颜色默认使用主题的 `--color-text`，随浅色/深色模式切换；设置页可以切换为自定义颜色。翻译、行/逐字罗马字和 TTML Ruby/假名均可独立关闭。这些设置只改变 AMLL render projection，不会删除或改写 canonical TTML 中的内容。
+在线请求不从渲染进程直接跨域发出，而是经主进程的歌词专用域名白名单通道转发，仅放行已登记域名、GET/POST 和白名单请求头，并保留取消能力：
 
-## 内嵌 STPP 支持范围
+- **酷狗**：使用带有效证书的 `songsearch.kugou.com` 搜索接口。
+- **QQ 音乐**：优先走 `musicu.fcg` 的 `music.search.SearchCgiService`，遇到业务错误或空结果时回退到 `search_for_qq_cp`；获取歌词优先走 `musicu`，失败时回退网页接口。
 
-STPP 读取 ISO BMFF 的 stco/co64、stsz/stsc/stts 表，支持非分片 subt/stpp、单 sample、单 sample description、TTML namespace 以及 moov 位于文件尾部和多个 mdat。单 XML 限 16 MiB、moov 索引限 64 MiB。edit list、分片和多 sample 返回候选级错误。
+统一来源选择器可以从单曲右键菜单或播放详情页歌词区右键菜单打开，按“当前 / 本地 / 内嵌 / 四个在线平台”分别展示各自的加载和错误状态。
 
-内嵌候选通过 candidates 数组返回，STPP 使用 track ID，标签使用格式/标签 ID/语言/描述/同类序号定位；每次自动加载重新枚举 STPP。完整 TTML 保留 Ruby、音译、翻译、歌手和背景声；渲染投影受 AMLL Core 0.5.2 的布局能力约束，多背景声部的独立布局需要渲染层支持。正文解析在内存 DOM 中补齐解析器所需字段，canonical 保存保留完整文档语义。
+显示样式方面，AMLL 默认跟随主题的 `--color-text`，也可在设置页自定义颜色；翻译、罗马音和 TTML Ruby 注音均可单独开关。这些开关只影响传给 AMLL Core 的渲染数据，不会修改已保存的 TTML 文件。
 
-## 后续编辑能力
+## 内嵌 STPP 歌词支持范围
 
-未来时间轴纠错、Ruby 修改和自动日文注音应直接变换完整 TTML 文档，再序列化回同一 canonical 文件。不要从 AMLL DOM 反推歌词，也不要建立长期 override 数据库或第二套增强歌词格式。
+MP4/M4A 中的 STPP 字幕轨通过解析 ISO BMFF 的 `stco`/`co64`、`stsz`/`stsc`/`stts` 表读取，支持：
+
+- 非分片（non-fragmented）的 `subt`/`stpp` 轨道、单 sample、单 sample description、TTML namespace；
+- `moov` 位于文件尾部以及多个 `mdat` box。
+
+安全上限为单个 XML 不超过 **16 MiB**、`moov` 索引不超过 **64 MiB**；遇到 edit list、分片轨道或多 sample 时返回候选级错误，不影响其他歌词来源。每次自动加载都会重新枚举内嵌 STPP 候选。
+
+渲染层目前受 AMLL Core 0.5.2 布局能力限制，多背景声部的独立布局需后续渲染层支持；解析阶段会在内存 DOM 中补齐解析器所需字段，落盘的 TTML 仍保留完整文档语义。
+
+## 后续编辑约定
+
+后续如果要做时间轴偏移校正、Ruby 编辑或自动日文注音，应直接修改并重新序列化完整的 TTML 文档，不要从 AMLL 渲染出来的 DOM 反推歌词，也不要另起第二套增强歌词格式或覆盖数据库。
 
 ## 验证清单
 
-自动检查：
+自动化检查：
 
-- 渲染进程单元测试，覆盖 TTML/LRC/YRC/QRC/KRC、辅助轨合并、候选匹配、provider mock、绑定优先级和 AMLL 同步。
-- 渲染进程生产构建与架构边界检查。
-- 主进程 TypeScript 构建。
+- 渲染进程单元测试：覆盖 TTML/LRC/YRC/QRC/KRC 解析与归一化、辅助轨合并、候选评分匹配和绑定优先级。
+- 渲染进程构建与架构边界检查（`npm --prefix src/renderer run lint`、`npm --prefix src/renderer run build`）。
+- 主进程 TypeScript 编译（`npm run build:ts`）。
 
-发布前仍需在受影响平台手动验证：
+发版前手动验证：
 
-- 中文普通 LRC、日文逐字 TTML + Ruby、romanization、translation、背景声、对唱。
-- 网易 YRC、QQ QRC、酷狗 KRC，以及无歌词和只有行级时间的歌词。
+- 中文普通 LRC、日文逐字 TTML（含 Ruby、罗马音、翻译、背景声、对唱）。
+- 网易 YRC、QQ QRC、酷狗 KRC，以及无歌词和纯行级歌词。
 - seek、暂停/恢复、切歌、重复行、长歌词、窗口缩放和歌词不可用状态。
-- 两个右键入口、各来源独立 loading/error、预览、应用、当前绑定标记、清除绑定和即时刷新。
+- 两个右键入口打开来源选择器：各来源独立 loading/error、预览、应用、当前绑定标记、清除绑定与即时刷新。
 - Windows 桌面歌词与迷你模式；macOS/Linux Web Audio 回退路径不依赖 WASAPI 或 `NativeAudio.node`。

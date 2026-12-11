@@ -22,13 +22,13 @@
 
 ## 📖 项目简介
 
-- **Musicovite**是一款专注于本地音乐播放的 Electron 桌面应用，是 [MusicBox](https://github.com/asxez/MusicBox) 的下游项目，在上游项目基础上进行了大幅重构和功能完善，采用现代化的技术栈和精美的用户界面设计。
+- **Musicovite** 是一款专注于本地音乐播放的 Electron 桌面应用，是 [MusicBox](https://github.com/asxez/MusicBox) 的下游项目，在上游基础上进行了大幅重构和功能完善，采用现代化的技术栈和精美的用户界面设计。
 
 ## ✨ 特性
 
 - 💻️ 支持 Windows / macOS / Linux
 - 🌐 支持简体中文 / 繁體中文 / English
-- ✅ 支持flac, mp3, wav, ogg, m4a, aac, wma等多种音乐格式
+- ✅ 支持 flac, mp3, wav, ogg, m4a, aac, wma 等多种音乐格式
 - 🔧 强大的插件系统
 - 🎶 支持 WASAPI 音频独占模式
 - 📄 使用 AMLL core 支持 TTML 格式歌词，支持逐字、翻译、注音、对唱等高级功能
@@ -47,8 +47,10 @@
 - 🛠️ 更多特性开发中
 
 ## 📃 文档
+
 - [总体架构](docs/Architecture.md)：进程模型、IPC、主进程、渲染进程、音频、插件、安全边界
-- [渲染进程架构](docs/RendererArchitecture.md)：重构后的渲染进程架构
+- [渲染进程架构](docs/RendererArchitecture.md)：渲染进程目录结构、组装方式、集合组件与可视化
+- [歌词架构](docs/LyricsArchitecture.md)：TTML 歌词管线、来源优先级、在线接口与内嵌 STPP 支持
 - [开发指南](docs/Development.md)：环境准备、常用命令、检查项、打包和排障
 - [插件系统指南](src/renderer/src/extensions/docs/PluginSystemGuide.md)：插件结构、manifest、激活事件和生命周期
 - [Extension API](src/renderer/src/extensions/api/README.md)：播放器、音乐库、UI、存储、命令、快捷键等插件 API
@@ -61,88 +63,19 @@
 
 ### 从源码构建
 
-#### 环境要求
-
-- Node.js >= 22
-- Python >= 3.8（依赖必须安装在仓库根目录的 `.venv` 虚拟环境中）
-- Rust toolchain with Cargo，推荐使用支持 Rust 2024 edition 的稳定版本；当前 Rust WASAPI 模块仅在 Windows 构建和使用
-
-从源码构建 Musicovite，请按照以下步骤操作：
-
-#### 1. 克隆仓库
+基本环境要求：**Node.js >= 22**、**Python >= 3.8**（依赖安装在根目录 `.venv`），以及 Windows 端构建 WASAPI 模块所需的 **Rust / Cargo**。
 
 ```bash
 git clone https://github.com/zet-wu/Musicovite.git
 cd Musicovite
 ```
 
-#### 2. 创建 Python 虚拟环境
-
-Windows PowerShell：
-
-```powershell
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install --upgrade pip
-python -m pip install -r requirements.txt
-```
-
-macOS/Linux：
-
-```bash
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install --upgrade pip
-python -m pip install -r requirements.txt
-```
-
-后续开发和构建命令均应在已激活 `.venv` 的终端中执行。
-
-#### 3. 安装 Node.js 和 Rust 相关依赖
-
-```bash
-npm install
-npm run install:renderer
-npm run install:rs
-```
-
-#### 4. 开发模式运行
-
-Windows 可运行完整开发流程（包含 WASAPI 原生模块）：
-
-```bash
-npm run dev
-```
-
-当前 `npm run dev` 和 `npm run dev:main` 含有 Windows 专用步骤。macOS/Linux 开发时使用 Web Audio 回退路径：
-
-```bash
-npm run build:renderer
-npm run build:ts
-npx electron dist/main/main.js --expose-gc
-```
-
-#### 5. 构建应用
-
-安装包在对应的目标操作系统上构建：
-
-```bash
-# Windows
-npm run build:rs
-npm run build:win
-
-# macOS
-npm run build:mac
-
-# Linux
-npm run build:linux
-```
+完整的三平台虚拟环境配置、依赖安装、开发启动与安装包构建步骤，请统一参考 [开发指南](docs/Development.md)。
 
 ## 🛠️ 开发
 
-### 项目架构
-
-见[Musicovite 架构文档](docs/Architecture.md)
+- 架构说明见 [Musicovite 架构文档](docs/Architecture.md)
+- 日常开发命令、测试检查与打包说明见 [开发指南](docs/Development.md)
 
 ## 🤝 贡献
 
@@ -174,6 +107,7 @@ npm run build:linux
 ![Musicovite 应用截图](docs/images/8.png)
 ![Musicovite 应用截图](docs/images/9.png)
 ![Musicovite 应用截图](docs/images/10.png)
+
 ---
 
 <p align="center">
