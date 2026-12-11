@@ -162,5 +162,6 @@
   "diagnosticTimestamps_one": "时间戳数量: {{count}}",
   "diagnosticError": "错误: {{details}}",
   "removeFolderConfirm": "确定要移除文件夹吗？\n\n{{path}}\n\n移除后，仅由该来源覆盖的歌曲会立即从音乐库和歌单引用中移除，但不会删除任何原始音频文件。",
-  "shortcutConflictConfirm": "快捷键 \"{{shortcut}}\" 与以下快捷键冲突：\n{{conflicts}}\n\n是否要覆盖现有快捷键？"
+  "shortcutConflictConfirm": "快捷键 \"{{shortcut}}\" 与以下快捷键冲突：\n{{conflicts}}\n\n是否要覆盖现有快捷键？",
+  "vocalTypeUpdated": "已将 {{count}} 首歌曲更新为“{{status}}”"
 }
