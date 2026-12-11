@@ -373,24 +373,30 @@ class CreatorsPage extends Component {
                                 <span data-i18n="messages:creatorRoles">${th('messages:creatorRoles')}</span>
                                 ${roleBadge}
                             </button>
-                            <div class="creator-role-popover" id="creator-role-filter-popover" ${this.rolePopoverOpen ? '' : 'hidden'}>
-                                <div class="popover-header">
-                                    <span data-i18n="messages:filterCreatorRoles">${th('messages:filterCreatorRoles')}</span>
-                                    <button type="button" class="popover-reset-btn" id="creator-role-reset" data-i18n="messages:selectAll">${th('messages:selectAll')}</button>
+                            <div class="creator-role-popover m3-popover" id="creator-role-filter-popover" ${this.rolePopoverOpen ? '' : 'hidden'}>
+                                <div class="m3-popover-header">
+                                    <span class="m3-popover-title" data-i18n="messages:filterCreatorRoles">${th('messages:filterCreatorRoles')}</span>
+                                    <button type="button" class="m3-text-btn" id="creator-role-reset" data-i18n="messages:selectAll">${th('messages:selectAll')}</button>
                                 </div>
-                                <div class="popover-options">
-                                    ${ALL_CREDIT_ROLES.map(role => `
-                                        <label class="popover-check-item">
-                                            <input type="checkbox" value="${role}" ${this.selectedRoles.includes(role) ? 'checked' : ''}>
-                                            <span data-i18n="${getRoleI18nKey(role)}">${th(getRoleI18nKey(role) as any)}</span>
-                                        </label>
-                                    `).join('')}
+                                <div class="m3-popover-list">
+                                    ${ALL_CREDIT_ROLES.map(role => {
+                                        const checked = this.selectedRoles.includes(role);
+                                        return `
+                                            <label class="m3-popover-check-item ${checked ? 'is-checked' : ''}">
+                                                <input type="checkbox" class="m3-checkbox-native" value="${role}" ${checked ? 'checked' : ''}>
+                                                <span class="m3-checkbox-box" aria-hidden="true">
+                                                    <svg class="m3-check-icon" viewBox="0 0 24 24"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>
+                                                </span>
+                                                <span class="m3-check-label" data-i18n="${getRoleI18nKey(role)}">${th(getRoleI18nKey(role) as any)}</span>
+                                            </label>
+                                        `;
+                                    }).join('')}
                                 </div>
                             </div>
                         </div>
                         <div class="segmented" role="tablist" aria-label="${th('audit:viewMode')}" data-i18n-aria-label="audit:viewMode">
-                            <button class="seg-btn ${this.viewMode === 'grid' ? 'active' : ''}" data-view="grid" data-i18n="messages:grid">${th('messages:grid')}</button>
-                            <button class="seg-btn ${this.viewMode === 'list' ? 'active' : ''}" data-view="list" data-i18n="messages:list">${th('messages:list')}</button>
+                            <button class="seg-btn seg-icon-btn ${this.viewMode === 'grid' ? 'active' : ''}" data-view="grid" title="${th('messages:grid')}" data-i18n-title="messages:grid" aria-label="${th('messages:grid')}" data-i18n-aria-label="messages:grid"><svg class="seg-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h8v8H3V3zm2 2v4h4V5H5zm8-2h8v8h-8V3zm2 2v4h4V5h-4zM3 13h8v8H3v-8zm2 2v4h4v-4H5zm8-2h8v8h-8v-8zm2 2v4h4v-4h-4z"/></svg></button>
+                            <button class="seg-btn seg-icon-btn ${this.viewMode === 'list' ? 'active' : ''}" data-view="list" title="${th('messages:list')}" data-i18n-title="messages:list" aria-label="${th('messages:list')}" data-i18n-aria-label="messages:list"><svg class="seg-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h2v2H3V5zm4 0h14v2H7V5zM3 11h2v2H3v-2zm4 0h14v2H7v-2zM3 17h2v2H3v-2zm4 0h14v2H7v-2z"/></svg></button>
                         </div>
                     </div>
                 </div>
@@ -558,7 +564,7 @@ class CreatorsPage extends Component {
         const gridCellWidth = coverSize + 60;
         return {
             mode: 'grid',
-            estimateRowSize: coverSize + 106,
+            estimateRowSize: coverSize + 118,
             getColumnCount: width => Math.max(1, Math.floor((width + 20) / (gridCellWidth + 20))),
             overscan: 3
         };
@@ -567,6 +573,9 @@ class CreatorsPage extends Component {
     private renderCreatorItem(creator: CreatorInfo): string {
         const cover = creator.cover || 'assets/images/default-cover.svg';
         const rolesText = creator.roles.map(getRoleLabel).join(' · ');
+        const roleBadgesHtml = creator.roles
+            .map(role => `<span class="creator-role-badge">${this.escapeHtml(getRoleLabel(role))}</span>`)
+            .join('');
         return `
             <div class="artist-library-item" data-artist="${this.escapeHtml(creator.name)}" tabindex="0">
                 <div class="artist-avatar">
@@ -574,7 +583,7 @@ class CreatorsPage extends Component {
                 </div>
                 <div class="artist-library-info">
                     <div class="artist-library-name" title="${this.escapeHtml(creator.name)}">${this.escapeHtml(creator.name)}</div>
-                    <div class="creator-role-badges" title="${this.escapeHtml(rolesText)}">${this.escapeHtml(rolesText)}</div>
+                    <div class="creator-role-badges" title="${this.escapeHtml(rolesText)}">${roleBadgesHtml}</div>
                     <div class="artist-library-stats">
                         ${htmlT('common:tracks', {count: creator.tracks.length})} · ${htmlT('dynamic:albumCount', {count: creator.albums.size})}
                         ${this.viewMode === 'list' ? ` · ${this.formatDuration(creator.totalDuration)}` : ''}
