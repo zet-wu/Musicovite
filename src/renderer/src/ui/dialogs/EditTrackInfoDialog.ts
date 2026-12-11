@@ -34,7 +34,6 @@ interface OriginalTrackFormData {
     mixer: string[];
     language: string;
     vocalTypeTag: VocalTypeOverride | '';
-    vocalTypeOverride: VocalTypeOverride | '';
 }
 
 interface CoverObject {
@@ -104,7 +103,6 @@ class EditTrackInfoDialog extends Component {
     private languageSelect!: HTMLSelectElement;
     private languageCustomInput!: HTMLInputElement;
     private vocalTagSelect!: HTMLSelectElement;
-    private vocalOverrideSelect!: HTMLSelectElement;
     private titleError!: HTMLElement;
     private artistError!: HTMLElement;
     private albumError!: HTMLElement;
@@ -212,9 +210,6 @@ class EditTrackInfoDialog extends Component {
             language: String(track.language || '').trim().toLowerCase(),
             vocalTypeTag: track.vocalTypeTag === 'vocal' || track.vocalTypeTag === 'instrumental'
                 ? track.vocalTypeTag
-                : '',
-            vocalTypeOverride: track.vocalTypeOverride === 'vocal' || track.vocalTypeOverride === 'instrumental'
-                ? track.vocalTypeOverride
                 : ''
         };
     }
@@ -284,7 +279,6 @@ class EditTrackInfoDialog extends Component {
         this.languageSelect = document.getElementById('edit-track-language-select') as HTMLSelectElement;
         this.languageCustomInput = document.getElementById('edit-track-language-custom') as HTMLInputElement;
         this.vocalTagSelect = document.getElementById('edit-track-vocal-tag') as HTMLSelectElement;
-        this.vocalOverrideSelect = document.getElementById('edit-track-vocal-override') as HTMLSelectElement;
 
         // 错误提示元素
         this.titleError = document.getElementById('edit-track-title-error') as HTMLElement;
@@ -334,9 +328,6 @@ class EditTrackInfoDialog extends Component {
         }
         if (this.vocalTagSelect) {
             this.addEventListenerManaged(this.vocalTagSelect, 'change', () => this.validateForm());
-        }
-        if (this.vocalOverrideSelect) {
-            this.addEventListenerManaged(this.vocalOverrideSelect, 'change', () => this.validateForm());
         }
 
         // 点击遮罩关闭
@@ -567,12 +558,6 @@ class EditTrackInfoDialog extends Component {
             this.vocalTagSelect.value =
                 this.currentTrack.vocalTypeTag === 'vocal' || this.currentTrack.vocalTypeTag === 'instrumental'
                     ? this.currentTrack.vocalTypeTag
-                    : '';
-        }
-        if (this.vocalOverrideSelect) {
-            this.vocalOverrideSelect.value =
-                this.currentTrack.vocalTypeOverride === 'vocal' || this.currentTrack.vocalTypeOverride === 'instrumental'
-                    ? this.currentTrack.vocalTypeOverride
                     : '';
         }
 
@@ -878,10 +863,6 @@ class EditTrackInfoDialog extends Component {
         if (currentVocalTag !== this.originalData.vocalTypeTag) {
             return true;
         }
-        const currentVocalOverride = (this.vocalOverrideSelect?.value || '') as VocalTypeOverride | '';
-        if (currentVocalOverride !== this.originalData.vocalTypeOverride) {
-            return true;
-        }
 
         // 检查是否选择了新封面
         return this.selectedCoverFile !== null;
@@ -932,7 +913,6 @@ class EditTrackInfoDialog extends Component {
             this.languageCustomInput.style.display = 'none';
         }
         if (this.vocalTagSelect) this.vocalTagSelect.value = '';
-        if (this.vocalOverrideSelect) this.vocalOverrideSelect.value = '';
         this.coverPreview.src = 'assets/images/default-cover.svg';
         this.selectedCoverFile = null;
         this.confirmBtn.disabled = true;
@@ -958,7 +938,6 @@ class EditTrackInfoDialog extends Component {
             const track = this.currentTrack;
             const language = this.getSelectedLanguage();
             const vocalTypeTagValue = (this.vocalTagSelect?.value || '') as VocalTypeOverride | '';
-            const vocalTypeOverrideValue = (this.vocalOverrideSelect?.value || '') as VocalTypeOverride | '';
 
             const updatedData: MetadataUpdatePayload = {
                 filePath: track.filePath,
@@ -973,8 +952,7 @@ class EditTrackInfoDialog extends Component {
                 arranger: [...this.chipValues.arranger],
                 mixer: [...this.chipValues.mixer],
                 language: language || null,
-                vocalTypeTag: vocalTypeTagValue || null,
-                vocalTypeOverride: vocalTypeOverrideValue || null
+                vocalTypeTag: vocalTypeTagValue || null
             };
 
             const result = await trackMetadataEditService.saveTrackMetadata(track, updatedData, this.selectedCoverFile);
