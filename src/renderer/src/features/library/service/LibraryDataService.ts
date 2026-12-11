@@ -10,7 +10,7 @@ import type {
     LibrarySource,
     PlaylistSourceBinding
 } from '@api/types/electron';
-import type {CacheStatistics, GetTracksOptions, Playlist, Track} from '@api/types/library';
+import type {CacheStatistics, GetTracksOptions, LibrarySearchField, Playlist, Track, VocalTypeOverride} from '@api/types/library';
 
 export type PlaylistMutationResult = {
     success: boolean;
@@ -60,10 +60,8 @@ export class LibraryDataService {
         return libraryGateway.loadCachedTracks();
     }
 
-    async searchLibrary(query: string): Promise<Track[]> {
-
-
-        return await libraryGateway.search(query);
+    async searchLibrary(query: string, fields?: LibrarySearchField[]): Promise<Track[]> {
+        return await libraryGateway.search(query, fields);
     }
 
     async getTrackMetadata(filePath: string): Promise<Track | null> {
@@ -86,6 +84,10 @@ export class LibraryDataService {
 
     async updateTrackMetadata(data: unknown): Promise<{success: boolean; code?: string; details?: string; updatedMetadata?: Track}> {
         return await libraryGateway.updateTrackMetadata(data);
+    }
+
+    async setVocalTypeOverrides(filePaths: string[], override: VocalTypeOverride | null): Promise<{success: boolean; updatedTracks?: Track[]; error?: string}> {
+        return await libraryGateway.setVocalTypeOverrides(filePaths, override);
     }
 
     async getCacheStatistics(): Promise<CacheStatistics | null> {

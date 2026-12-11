@@ -1,7 +1,9 @@
 import {t, getLocale} from '@/shared/i18n';
-import type {Track} from "@api/types/library";
+import type {CreditRole, Track} from "@api/types/library";
 import {coverLookupService} from "@/features/mediaAssets/service/CoverLookupService";
 import {libraryDataService} from "./LibraryDataService";
+
+export const ALL_CREDIT_ROLES: CreditRole[] = ['composer', 'lyricist', 'arranger', 'mixer'];
 
 export interface LibraryArtistInfo {
     name: string;
@@ -9,6 +11,10 @@ export interface LibraryArtistInfo {
     albums: Set<string>;
     totalDuration: number;
     cover: string | null;
+}
+
+export interface LibraryCreatorInfo extends LibraryArtistInfo {
+    roles: CreditRole[];
 }
 
 export interface LibraryAlbumItem {
@@ -55,6 +61,14 @@ export class LibraryPageDataService {
         return {
             tracks,
             artists: this.buildArtists(tracks)
+        };
+    }
+
+    async getCreators(roles: CreditRole[] = ALL_CREDIT_ROLES): Promise<{tracks: Track[]; creators: LibraryCreatorInfo[]}> {
+        const tracks = await this.getTracks();
+        return {
+            tracks,
+            creators: this.buildCreators(tracks, roles)
         };
     }
 
@@ -121,33 +135,117 @@ export class LibraryPageDataService {
     buildArtists(tracks: Track[]): LibraryArtistInfo[] {
         const artistMap = new Map<string, LibraryArtistInfo>();
         tracks.forEach((track) => {
-            const artistName = track.artist || '';
+            // 优先使用 Picard 写入的多值 ARTISTS，缺失时回退至单值 artist
+            const rawNames = Array.isArray(track.artists) && track.artists.length > 0
+                ? track.artists.map(name => String(name || '').trim()).filter(Boolean)
+                : [];
+            const artistNames = rawNames.length > 0
+                ? Array.from(new Set(rawNames))
+                : [track.artist || ''];
 
-            if (!artistMap.has(artistName)) {
-                artistMap.set(artistName, {
-                    name: artistName,
-                    tracks: [],
-                    albums: new Set(),
-                    totalDuration: 0,
-                    cover: null
-                });
-            }
+            for (const artistName of artistNames) {
+                if (!artistMap.has(artistName)) {
+                    artistMap.set(artistName, {
+                        name: artistName,
+                        tracks: [],
+                        albums: new Set(),
+                        totalDuration: 0,
+                        cover: null
+                    });
+                }
 
-            const artist = artistMap.get(artistName)!;
-            artist.tracks.push(track);
-            artist.totalDuration += track.duration || 0;
+                const artist = artistMap.get(artistName)!;
+                artist.tracks.push(track);
+                artist.totalDuration += track.duration || 0;
 
-            if (track.album) {
-                artist.albums.add(track.album);
-            }
+                if (track.album) {
+                    artist.albums.add(track.album);
+                }
 
-            if (!artist.cover && track.cover) {
-                artist.cover = track.cover;
+                if (!artist.cover && track.cover) {
+                    artist.cover = track.cover;
+                }
             }
         });
 
         return Array.from(artistMap.values())
             .sort((a, b) => a.name.localeCompare(b.name, getLocale()));
+    }
+
+    buildCreators(tracks: Track[], activeRoles: CreditRole[] = ALL_CREDIT_ROLES): LibraryCreatorInfo[] {
+        const rolesToScan = activeRoles.filter((role): role is CreditRole => ALL_CREDIT_ROLES.includes(role));
+        if (rolesToScan.length === 0) {
+            return [];
+        }
+
+        const creatorMap = new Map<string, {
+            info: LibraryCreatorInfo;
+            roleSet: Set<CreditRole>;
+            trackKeys: Set<string>;
+        }>();
+
+        tracks.forEach((track, trackIdx) => {
+            const credits = track.credits;
+            if (!credits) return;
+
+            const trackKey = track.filePath || track.fileId || track.id || `__idx_${trackIdx}`;
+
+            for (const role of rolesToScan) {
+                const people = credits[role];
+                if (!Array.isArray(people) || people.length === 0) continue;
+
+                for (const rawName of people) {
+                    const creatorName = String(rawName || '').trim();
+                    if (!creatorName) continue;
+
+                    let entry = creatorMap.get(creatorName);
+                    if (!entry) {
+                        entry = {
+                            info: {
+                                name: creatorName,
+                                tracks: [],
+                                albums: new Set(),
+                                totalDuration: 0,
+                                cover: null,
+                                roles: []
+                            },
+                            roleSet: new Set<CreditRole>(),
+                            trackKeys: new Set<string>()
+                        };
+                        creatorMap.set(creatorName, entry);
+                    }
+
+                    entry.roleSet.add(role);
+                    if (!entry.trackKeys.has(trackKey)) {
+                        entry.trackKeys.add(trackKey);
+                        entry.info.tracks.push(track);
+                        entry.info.totalDuration += track.duration || 0;
+                        if (track.album) {
+                            entry.info.albums.add(track.album);
+                        }
+                        if (!entry.info.cover && track.cover) {
+                            entry.info.cover = track.cover;
+                        }
+                    }
+                }
+            }
+        });
+
+        const result: LibraryCreatorInfo[] = [];
+        for (const entry of creatorMap.values()) {
+            entry.info.roles = ALL_CREDIT_ROLES.filter(role => entry.roleSet.has(role));
+            result.push(entry.info);
+        }
+
+        return result.sort((a, b) => a.name.localeCompare(b.name, getLocale()));
+    }
+
+    sortCreators(
+        creators: LibraryCreatorInfo[],
+        sortBy: ArtistSortKey,
+        direction: SortDirection
+    ): void {
+        this.sortArtists(creators, sortBy, direction);
     }
 
     sortArtists(

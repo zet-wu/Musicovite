@@ -1,6 +1,6 @@
 import {t} from '@/shared/i18n';
 
-import type {Track} from "@api/types/library";
+import type {Track, VocalTypeOverride} from "@api/types/library";
 import {appNotificationService} from "@/features/appShell/service";
 import {coverLookupService} from "@/features/mediaAssets/service/CoverLookupService";
 import {coverUpdateManager} from "@/features/mediaAssets/service/CoverUpdateManager";
@@ -19,6 +19,14 @@ export interface MetadataUpdatePayload {
     album: string;
     year: string | null;
     genre: string | null;
+    artists?: string[];
+    composer?: string[];
+    lyricist?: string[];
+    arranger?: string[];
+    mixer?: string[];
+    language?: string | null;
+    vocalTypeTag?: VocalTypeOverride | null;
+    vocalTypeOverride?: VocalTypeOverride | null;
     cover?: number[];
 }
 
@@ -42,6 +50,17 @@ export interface SaveTrackMetadataResult {
 }
 
 export class TrackMetadataEditService {
+    async loadFreshTrackMetadata(filePath: string): Promise<EditableTrackMetadata | null> {
+        if (!filePath) return null;
+        try {
+            const fresh = await libraryDataService.getTrackMetadata(filePath);
+            return fresh ? (fresh as EditableTrackMetadata) : null;
+        } catch (error) {
+            console.warn('⚠️ TrackMetadataEditService: 获取最新元数据失败，回退至缓存数据:', error);
+            return null;
+        }
+    }
+
     async loadCover(track: EditableTrackMetadata): Promise<string | null> {
         const result = await coverLookupService.getCover(track.title, track.artist, track.album, track.filePath);
         return result.success && typeof result.imageUrl === 'string' ? result.imageUrl : null;
