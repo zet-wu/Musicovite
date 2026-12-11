@@ -5,7 +5,7 @@ import {bindLocalizedText, setLocalizedText, t} from '@/shared/i18n';
  */
 
 import {Component} from "@ui/base/Component";
-import type {Playlist, Track} from "@api/types/library";
+import type {Playlist, Track, VocalTypeOverride} from "@api/types/library";
 
 export interface ContextMenuDisplayOptions {
     collectionActionsOnly?: boolean;
@@ -31,6 +31,10 @@ class ContextMenu extends Component {
     private addToCustomPlaylistItem!: HTMLElement;
     private addToCustomPlaylistLabel!: HTMLElement;
     private selectLyricsItem!: HTMLElement;
+    private vocalDivider!: HTMLElement | null;
+    private markVocalItem!: HTMLElement | null;
+    private markInstrumentalItem!: HTMLElement | null;
+    private clearVocalOverrideItem!: HTMLElement | null;
     private editInfoItem!: HTMLElement;
     private deleteItem!: HTMLElement;
     private batchDeleteItem!: HTMLElement;
@@ -78,11 +82,22 @@ class ContextMenu extends Component {
         const collectionActionsOnly = options.collectionActionsOnly === true;
         const hasCollectionTracks = this.selectedTrackItems.length > 0;
         const isPlaylistCollection = Boolean(this.currentPlaylist);
+        const showVocalOverrideActions = !collectionActionsOnly && !isPlaylistCollection && hasCollectionTracks;
+        const hasAnyOverride = this.selectedTrackItems.some(item => Boolean(item?.vocalTypeOverride));
+
         this.playItem.style.display = isMulti || collectionActionsOnly ? 'none' : '';
         this.playNextItem.style.display = collectionActionsOnly && !hasCollectionTracks ? 'none' : '';
         this.addToPlaylistItem.style.display = collectionActionsOnly && !hasCollectionTracks ? 'none' : '';
         this.addToCustomPlaylistItem.style.display = collectionActionsOnly && !hasCollectionTracks ? 'none' : '';
         this.selectLyricsItem.style.display = isMulti || collectionActionsOnly || !track ? 'none' : '';
+
+        if (this.vocalDivider) this.vocalDivider.style.display = showVocalOverrideActions ? '' : 'none';
+        if (this.markVocalItem) this.markVocalItem.style.display = showVocalOverrideActions ? '' : 'none';
+        if (this.markInstrumentalItem) this.markInstrumentalItem.style.display = showVocalOverrideActions ? '' : 'none';
+        if (this.clearVocalOverrideItem) {
+            this.clearVocalOverrideItem.style.display = showVocalOverrideActions && hasAnyOverride ? '' : 'none';
+        }
+
         this.editInfoItem.style.display = isPlaylistCollection || (!isMulti && !collectionActionsOnly) ? '' : 'none';
         this.deleteItem.style.display = isPlaylistCollection || (!isMulti && !collectionActionsOnly) ? '' : 'none';
         this.batchDeleteItem.style.display = isMulti && !collectionActionsOnly ? '' : 'none';
@@ -147,13 +162,28 @@ class ContextMenu extends Component {
             '#context-add-to-custom-playlist-label'
         ) as HTMLElement;
         this.selectLyricsItem = this.element.querySelector('#context-select-lyrics') as HTMLElement;
+        this.vocalDivider = this.element.querySelector('#context-vocal-divider') as HTMLElement | null;
+        this.markVocalItem = this.element.querySelector('#context-mark-vocal') as HTMLElement | null;
+        this.markInstrumentalItem = this.element.querySelector('#context-mark-instrumental') as HTMLElement | null;
+        this.clearVocalOverrideItem = this.element.querySelector('#context-clear-vocal-override') as HTMLElement | null;
         this.editInfoItem = this.element.querySelector('#context-edit-info') as HTMLElement;
         this.deleteItem = this.element.querySelector('#context-delete') as HTMLElement;
         this.batchDeleteItem = this.element.querySelector('#context-batch-delete') as HTMLElement;
         this.batchDeleteLabel = this.element.querySelector('#context-batch-delete-label') as HTMLElement;
-        this.detailsDivider = this.element.querySelector('.context-menu-divider') as HTMLElement;
+        const dividers = this.element.querySelectorAll('.context-menu-divider');
+        this.detailsDivider = (dividers[dividers.length - 1] || this.element.querySelector('.context-menu-divider')) as HTMLElement;
         this.editInfoLabel = this.editInfoItem.querySelector('span') as HTMLElement;
         this.deleteLabel = this.deleteItem.querySelector('span') as HTMLElement;
+    }
+
+    private emitVocalTypeOverride(override: VocalTypeOverride | null): void {
+        const tracks = this.selectedTrackItems.length > 0
+            ? [...this.selectedTrackItems]
+            : (this.currentTrack ? [this.currentTrack] : []);
+        if (tracks.length > 0) {
+            this.emit('setVocalTypeOverride', {tracks, override});
+        }
+        this.hide();
     }
 
     setupEventListeners(): void {
@@ -193,6 +223,24 @@ class ContextMenu extends Component {
             this.emit('selectLyrics', {track: this.currentTrack, index: this.currentIndex});
             this.hide();
         });
+
+        if (this.markVocalItem) {
+            this.addEventListenerManaged(this.markVocalItem, 'click', () => {
+                this.emitVocalTypeOverride('vocal');
+            });
+        }
+
+        if (this.markInstrumentalItem) {
+            this.addEventListenerManaged(this.markInstrumentalItem, 'click', () => {
+                this.emitVocalTypeOverride('instrumental');
+            });
+        }
+
+        if (this.clearVocalOverrideItem) {
+            this.addEventListenerManaged(this.clearVocalOverrideItem, 'click', () => {
+                this.emitVocalTypeOverride(null);
+            });
+        }
 
         this.addEventListenerManaged(this.editInfoItem, 'click', () => {
             if (this.currentPlaylist) {

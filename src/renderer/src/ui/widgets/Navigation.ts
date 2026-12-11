@@ -61,6 +61,7 @@ class Navigation extends Component {
     statisticsLink!: HTMLElement | null;
     recentLink!: HTMLElement | null;
     artistsLink!: HTMLElement | null;
+    creatorsLink!: HTMLElement | null;
     albumsLink!: HTMLElement | null;
 
     constructor() {
@@ -128,6 +129,7 @@ class Navigation extends Component {
         this.statisticsLink = document.querySelector('[data-view="statistics"]');
         this.recentLink = document.querySelector('[data-view="recent"]');
         this.artistsLink = document.querySelector('[data-view="artists"]');
+        this.creatorsLink = document.querySelector('[data-view="creators"]');
         this.albumsLink = document.querySelector('[data-view="albums"]');
     }
 
@@ -365,6 +367,17 @@ class Navigation extends Component {
         }
     }
 
+    // 控制制作人页面按钮显示/隐藏
+    updateCreatorsPageButtonVisibility(enabled: boolean): void {
+        if (!this.creatorsLink) {
+            return;
+        }
+        const listItem = this.creatorsLink.parentElement;
+        if (listItem) {
+            listItem.style.display = enabled ? 'block' : 'none';
+        }
+    }
+
     // 控制专辑页面按钮显示/隐藏
     updateAlbumsPageButtonVisibility(enabled: boolean): void {
         if (!this.albumsLink) {
@@ -393,6 +406,10 @@ class Navigation extends Component {
             // 艺术家页面按钮状态
             const artistsPageEnabled = Object.prototype.hasOwnProperty.call(settings, 'artistsPage') ? settings.artistsPage : true;
             this.updateArtistsPageButtonVisibility(artistsPageEnabled);
+
+            // 制作人页面按钮状态
+            const creatorsPageEnabled = Object.prototype.hasOwnProperty.call(settings, 'creatorsPage') ? settings.creatorsPage : true;
+            this.updateCreatorsPageButtonVisibility(creatorsPageEnabled);
 
             // 专辑页面按钮状态
             const albumsPageEnabled = Object.prototype.hasOwnProperty.call(settings, 'albumsPage') ? settings.albumsPage : true;
