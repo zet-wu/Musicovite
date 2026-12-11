@@ -237,16 +237,19 @@ describe('LibraryFilterService 搜索范围持久化与跨页交集筛选', () =
         expect(service2.getActiveFilterCount()).toBe(2);
     });
 
-    it('语言代码本地化：zxx 展示为本地化“无语言”', async () => {
+    it('语言代码本地化：zxx 展示为“无语言”，qaa 展示为“人造语言”', async () => {
         await setLocalePreference('zh-CN');
         expect(getLocalizedLanguageName('zxx')).toBe('无语言');
+        expect(getLocalizedLanguageName('qaa')).toBe('人造语言');
         expect(getLocalizedLanguageName('jpn')).not.toBe('JPN');
 
         await setLocalePreference('zh-TW');
         expect(getLocalizedLanguageName('zxx')).toBe('無語言');
+        expect(getLocalizedLanguageName('qaa')).toBe('人造語言');
 
         await setLocalePreference('en');
         expect(getLocalizedLanguageName('zxx')).toBe('No linguistic content');
+        expect(getLocalizedLanguageName('qaa')).toBe('Constructed language');
         await setLocalePreference('zh-CN');
     });
 });

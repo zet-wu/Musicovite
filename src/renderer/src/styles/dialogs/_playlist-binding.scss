@@ -32,11 +32,17 @@
 
 .playlist-binding-item {
     display: grid;
-    gap: 14px;
-    padding: 16px;
+    gap: 12px;
+    padding: 14px 16px;
     border: 1px solid var(--color-border);
-    border-radius: 10px;
+    border-radius: var(--radius-lg);
     background: var(--color-secondary-bg);
+    transition: border-color 150ms ease, background-color 150ms ease, box-shadow 150ms ease;
+
+    &:hover {
+        border-color: rgba(var(--color-primary-rgb), 0.32);
+        box-shadow: 0 2px 10px rgba(0, 0, 0, 0.06);
+    }
 }
 
 .playlist-binding-info,
@@ -53,6 +59,8 @@
 
 .playlist-binding-path {
     overflow: hidden;
+    font-weight: 500;
+    color: var(--color-text);
     text-overflow: ellipsis;
     white-space: nowrap;
 }

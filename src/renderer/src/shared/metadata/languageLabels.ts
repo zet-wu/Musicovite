@@ -58,6 +58,7 @@ export const COMMON_LANGUAGE_CODES: readonly string[] = [
     'eng',
     'kor',
     'zxx',
+    'qaa',
     'yue',
     'fra',
     'deu',
@@ -95,6 +96,9 @@ export function getLocalizedLanguageName(code: string | null | undefined): strin
     if (!normalized) return '';
     if (normalized === 'zxx') {
         return t('messages:languageNoLinguistic');
+    }
+    if (normalized === 'qaa') {
+        return t('messages:languageConstructed');
     }
     if (normalized === 'und') {
         return t('messages:languageUndetermined');
