@@ -16,9 +16,9 @@ Musicovite 是基于 Electron 的本地音乐播放器。主进程负责文件�
 
 - `src/main/core/`：应用生命周期、配置、窗口、产品身份和服务容器。
 - `src/main/controllers/`：IPC 入口与参数校验。音乐库相关 IPC 按职责拆分为四个控制器：
-  - `LibraryController.ts`：目录扫描、曲目查询、索引重建与缓存校验。
-  - `LibraryPlaylistController.ts`：歌单增删改、曲目增删与排序、自动/手动歌单封面。
-  - `LibraryMetadataController.ts`：曲目标签编辑、封面更新、收藏与忽略列表。
+  - `LibraryController.ts`：目录扫描、曲目查询/移除、忽略列表清理、索引重建与缓存校验。
+  - `LibraryPlaylistController.ts`：歌单增删改、曲目增删与清理、自动/手动歌单封面。
+  - `LibraryMetadataController.ts`：曲目标签读取与编辑、人声类型覆盖、封面读取与收藏。
   - `LibrarySourceController.ts`：音乐目录/单文件来源管理与文件夹歌单绑定。
   - `library/LibrarySyncHelper.ts`：上述控制器共用的事件通知、来源同步、歌单成员重算和自动封面逻辑。
 - `src/main/services/`：音乐库、歌词、网络磁盘、插件、音频和语言服务。

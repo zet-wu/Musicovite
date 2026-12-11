@@ -124,9 +124,9 @@ export class NativeAudioController extends BaseController {
         return this.runWithEngineAsync(async engine => {
             const oldTemp = this.currentTempFilePath;
             let actualPath = filePath;
+            let downloadedTempPath: string | null = null;
             const isNetworkPath = this.networkFileAdapter.isNetworkPath(filePath);
             assertReadableAudioFilePath(filePath, isNetworkPath);
-            this.currentTempFilePath = null;
 
             if (isNetworkPath) {
                 const ext = path.extname(filePath);
@@ -135,13 +135,20 @@ export class NativeAudioController extends BaseController {
                     const buffer = await this.networkFileAdapter.readFile(filePath);
                     await fs.promises.writeFile(tempPath, buffer);
                     actualPath = tempPath;
-                    this.currentTempFilePath = tempPath;
+                    downloadedTempPath = tempPath;
                 } catch (e: any) {
-                    this.currentTempFilePath = oldTemp;
                     return {success: false, error: `下载网络文件失败: ${e.message}`};
                 }
             }
 
+            if (this.engine !== engine) {
+                if (downloadedTempPath) {
+                    fs.promises.unlink(downloadedTempPath).catch(() => undefined);
+                }
+                return this.notInitializedResult();
+            }
+
+            this.currentTempFilePath = downloadedTempPath;
             const result = await engine.loadTrack(actualPath);
             if (result.success !== 0 && oldTemp && oldTemp !== this.currentTempFilePath) {
                 fs.promises.unlink(oldTemp).catch(() => undefined);
