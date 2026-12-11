@@ -11,6 +11,7 @@ import {
     favoriteService
 } from "@/features/library/service/FavoriteService";
 import {libraryDataService} from "@/features/library/service/LibraryDataService";
+import {libraryFilterService} from "@/features/library/service/LibraryFilterService";
 import {CoverLoadQueue} from "@/features/mediaAssets/service/CoverLoadQueue";
 import {coverLookupService} from "@/features/mediaAssets/service/CoverLookupService";
 import {
@@ -87,6 +88,7 @@ class PlaylistDetailPage extends Component {
     private playlistInfoAlignmentUnsubscribe: Unsubscribe | null = null;
     private favoriteUnsubscribe: Unsubscribe | null = null;
     private networkCoverPreferenceUnsubscribe: Unsubscribe | null = null;
+    private libraryFilterUnsubscribe: Unsubscribe | null = null;
     private trackRows: PlaylistTrackRow[] = [];
     private readonly selectedTrackKeys = new Set<string>();
     private readonly trackSurface: AdaptiveCollectionSurface<PlaylistTrackRow>;
@@ -125,6 +127,13 @@ class PlaylistDetailPage extends Component {
         this.setupSettingsListener();
         this.networkCoverPreferenceUnsubscribe = trackCoverNetworkPreferenceService.onChanged(() => {
             if (this.isVisible) {
+                this.render(true);
+            }
+        });
+        this.libraryFilterUnsubscribe = libraryFilterService.onFilterChanged(() => {
+            if (this.isVisible) {
+                this.applySourceTracks();
+                this.clearSelection();
                 this.render(true);
             }
         });
@@ -235,6 +244,10 @@ class PlaylistDetailPage extends Component {
         if (this.networkCoverPreferenceUnsubscribe) {
             this.networkCoverPreferenceUnsubscribe();
             this.networkCoverPreferenceUnsubscribe = null;
+        }
+        if (this.libraryFilterUnsubscribe) {
+            this.libraryFilterUnsubscribe();
+            this.libraryFilterUnsubscribe = null;
         }
         this.hideCoverContextMenu();
         this.playlistCoverTrackDialog.destroy();
@@ -1496,9 +1509,13 @@ class PlaylistDetailPage extends Component {
     }
 
     private applySourceTracks(): void {
-        this.tracks = this.searchTrackIds
+        let nextTracks = this.searchTrackIds
             ? this.sourceTracks.filter((track) => this.searchTrackIds?.has(this.getTrackIdentity(track)))
             : [...this.sourceTracks];
+        if (libraryFilterService.hasActiveFilters()) {
+            nextTracks = libraryFilterService.filterTracks(nextTracks);
+        }
+        this.tracks = nextTracks;
         this.trackRows = this.buildTrackRows(this.tracks);
         const availableKeys = new Set(this.trackRows.map(row => row.key));
         this.selectedTrackKeys.forEach(key => {
