@@ -575,5 +575,6 @@
   "vocalTypeInstrumental": "Instrumental",
   "vocalTypeLabel": "Vocal / Instrumental",
   "vocalTypeUnknown": "Unknown",
-  "vocalTypeVocal": "Vocal"
+  "vocalTypeVocal": "Vocal",
+  "languageConstructed": "Constructed language"
 }
