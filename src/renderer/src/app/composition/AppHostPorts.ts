@@ -58,6 +58,7 @@ export interface MusicBoxCompositionHost {
     handleDeleteTrack(track: Track, index: number): Promise<void>;
     handleDriveRemoved(drive?: unknown): Promise<void>;
     handleEditTrackInfo(track: Track, index: number): Promise<void>;
+    handleSetVocalTypeOverrides(tracks: Track[], override: 'vocal' | 'instrumental' | null): Promise<void>;
     moveQueueEntry(queueId: string, targetIndex: number): boolean;
     playTracksNext(tracks: Track[]): Promise<void>;
     handleNetworkDriveSelected(drive: unknown): Promise<void>;
@@ -74,6 +75,8 @@ export interface MusicBoxCompositionHost {
     handlePlaylistUpdated(playlist?: Playlist): Promise<void>;
     handlePlaylistBindingsChanged(): Promise<void>;
     handleSearchQuery(query: string): Promise<void>;
+    handleSearchScopeChanged(): Promise<void>;
+    handleLibraryFilterChanged(): Promise<void>;
     handleTrackAddedToPlaylist(playlist?: Playlist, track?: Track): Promise<void>;
     handleTrackIndexChanged(index: number): void;
     handleTrackInfoUpdated(data: unknown): Promise<void>;
@@ -250,6 +253,8 @@ export function createAppHostPorts(app: MusicBoxCompositionHost): AppHostPorts {
         },
         navigationBindings: {
             handleSearchQuery: (query) => app.handleSearchQuery(query),
+            handleSearchScopeChanged: () => app.handleSearchScopeChanged(),
+            handleLibraryFilterChanged: () => app.handleLibraryFilterChanged(),
             handleViewChange: (view) => app.handleViewChange(view),
             handlePlaylistSelected: (playlist) => app.handlePlaylistSelected(playlist),
             handleNetworkDriveSelected: (drive) => app.handleNetworkDriveSelected(drive)
@@ -298,6 +303,7 @@ export function createAppHostPorts(app: MusicBoxCompositionHost): AppHostPorts {
             handleDeleteTrack: (track, index) => app.handleDeleteTrack(track, index),
             handleBatchDelete: (selectedTracks, track, index) => app.handleBatchDelete(selectedTracks, track, index),
             handleEditTrackInfo: (track, index) => app.handleEditTrackInfo(track, index),
+            handleSetVocalTypeOverrides: (tracks, override) => app.handleSetVocalTypeOverrides(tracks, override),
             moveQueueEntry: (queueId, targetIndex) => app.moveQueueEntry(queueId, targetIndex)
         },
         playlist: {

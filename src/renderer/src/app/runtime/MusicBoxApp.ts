@@ -282,6 +282,14 @@ export class MusicBoxApp extends EventEmitter {
         await this.libraryController.handleSearchQuery(query);
     }
 
+    async handleSearchScopeChanged(): Promise<void> {
+        await this.libraryController.handleSearchScopeChanged();
+    }
+
+    async handleLibraryFilterChanged(): Promise<void> {
+        await this.libraryController.handleLibraryFilterChanged();
+    }
+
     setupComponentEvents(componentName: string | null = null): void {
         this.componentEventBinder.setupComponentEvents(componentName as ComponentEventName | null);
     }
@@ -570,6 +578,11 @@ export class MusicBoxApp extends EventEmitter {
     // 处理歌曲信息更新
     async handleTrackInfoUpdated(data: unknown): Promise<void> {
         await this.libraryController.handleTrackInfoUpdated(data as any);
+    }
+
+    // 处理右键菜单人声/纯音乐快捷覆写
+    async handleSetVocalTypeOverrides(tracks: Track[], override: 'vocal' | 'instrumental' | null): Promise<void> {
+        await this.libraryController.handleSetVocalTypeOverrides(tracks, override);
     }
 
     // 恢复播放状态

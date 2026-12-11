@@ -60,6 +60,9 @@ export class ViewRouter {
             case 'artists':
                 await this.content.showArtistsPage();
                 break;
+            case 'creators':
+                await this.content.showCreatorsPage();
+                break;
             case 'albums':
                 await this.content.showAlbumsPage();
                 break;
@@ -97,6 +100,7 @@ export class ViewRouter {
             'favorites',
             'recent',
             'artists',
+            'creators',
             'albums',
             'folders',
             'playlists',
@@ -105,7 +109,7 @@ export class ViewRouter {
     }
 
     private isSurfaceManagedView(view: AppView): boolean {
-        return view === 'artists' || view === 'albums' || view === 'playlists' || view === 'folders' || view === 'recent';
+        return view === 'artists' || view === 'creators' || view === 'albums' || view === 'playlists' || view === 'folders' || view === 'recent';
     }
 
 }

@@ -6,6 +6,7 @@ export type ContentViewKey =
     | 'folders'
     | 'recent'
     | 'artists'
+    | 'creators'
     | 'albums'
     | 'statistics';
 
