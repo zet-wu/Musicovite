@@ -3,6 +3,8 @@ import type {LyricsCandidate, TrackLyricsQuery} from '../../domain/types';
 import {rankLyricsCandidates} from '../../domain/candidateMatching';
 import {lyricsGateway} from '@/infrastructure/electron';
 
+export type UnrankedLyricsCandidate = Omit<LyricsCandidate, 'identityScore' | 'qualityScore'>;
+
 export type LyricsFetch = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 
 interface ProviderRequestPolicy {
@@ -212,7 +214,7 @@ function abortableDelay(milliseconds: number, signal: AbortSignal): Promise<void
 
 export function rankProviderCandidates(
     query: TrackLyricsQuery,
-    candidates: Array<Omit<LyricsCandidate, 'identityScore' | 'qualityScore'>>
+    candidates: UnrankedLyricsCandidate[]
 ): LyricsCandidate[] {
     return rankLyricsCandidates(query, candidates);
 }
@@ -229,4 +231,24 @@ export function decodeBase64Text(value: string): string {
 export function decodeBase64Bytes(value: string): Uint8Array {
     const binary = atob(value.replace(/\s/g, ''));
     return Uint8Array.from(binary, character => character.charCodeAt(0));
+}
+
+// 有歌手时先组合关键词，再补充标题变体并去重。
+export function searchKeywords(query: TrackLyricsQuery): string[] {
+    const title = query.title.trim();
+    const normalized = title.normalize('NFKC').replace(/[☆★~～]/g, ' ').replace(/[\u2010-\u2014\u2212]/g, '-').replace(/\s+/g, ' ').trim();
+    const stripped = normalized.replace(/[([（【].*?[)\]）】]/g, ' ').replace(/\s+/g, ' ').trim().replace(/^[ ._\-]+|[ ._\-]+$/g, '');
+    const simplified = stripped.replace(/[^0-9A-Za-z\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\s'\-]+/g, ' ').replace(/\s+/g, ' ').trim().replace(/^[ ._\-]+|[ ._\-]+$/g, '');
+    const titles = [...new Set([title, normalized, stripped, simplified].filter(Boolean))];
+    const artist = query.artists.join(' ').trim();
+    return [...new Set([...(artist ? titles.map(title => `${title} ${artist}`) : []), ...titles])];
+}
+
+export async function searchKeywordVariants(query: TrackLyricsQuery, signal: AbortSignal, search: (keywords: string) => Promise<UnrankedLyricsCandidate[]>): Promise<LyricsCandidate[]> {
+    const rows = new Map<string, UnrankedLyricsCandidate>();
+    for (const keywords of searchKeywords(query)) {
+        if (signal.aborted) throw signal.reason;
+        for (const candidate of await search(keywords)) if (!rows.has(candidate.candidateId)) rows.set(candidate.candidateId, candidate);
+    }
+    return rankProviderCandidates(query, [...rows.values()]);
 }

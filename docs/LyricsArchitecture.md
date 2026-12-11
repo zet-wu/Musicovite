@@ -57,7 +57,7 @@ Musicovite 在内部和本地持久化时统一使用 **TTML** 格式，播放�
 
 在线请求不从渲染进程直接跨域发出，而是经主进程的歌词专用域名白名单通道转发，仅放行已登记域名、GET/POST 和白名单请求头，并保留取消能力：
 
-- **酷狗**：使用带有效证书的 `songsearch.kugou.com` 搜索接口。
+- **酷狗**：优先使用 `mobiles.kugou.com` 搜索，失败或无结果时回退 `songsearch.kugou.com` 网页接口，主备候选按歌曲 hash 去重。
 - **QQ 音乐**：优先走 `musicu.fcg` 的 `music.search.SearchCgiService`，遇到业务错误或空结果时回退到 `search_for_qq_cp`；获取歌词优先走 `musicu`，失败时回退网页接口。
 
 统一来源选择器可以从单曲右键菜单或播放详情页歌词区右键菜单打开，按“当前 / 本地 / 内嵌 / 四个在线平台”分别展示各自的加载和错误状态。
