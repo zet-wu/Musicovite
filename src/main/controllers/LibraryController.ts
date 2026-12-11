@@ -9,7 +9,8 @@ import {
     LibraryCacheManager,
     CachedTrack,
     GetTracksOptions,
-    LibraryIndexClearSummary
+    LibraryIndexClearSummary,
+    LibrarySearchField
 } from '../services/library/LibraryCacheManager';
 import {MetadataHandler} from '../services/library/MetadataHandler';
 import {EmbeddedCoverService, type EmbeddedCoverResult} from '../services/library/EmbeddedCoverService';
@@ -23,9 +24,9 @@ import {
 import {NetworkFileAdapter} from '../services/network/NetworkFileAdapter';
 import {NetworkDriveManager} from '../services/network/NetworkDriveManager';
 import {WindowManager} from '../core/WindowManager';
-import type {TrackMetadata} from '../types/global';
+import type {TrackMetadata, VocalTypeOverride} from '../types/global';
 
-const AUDIO_EXTENSIONS = ['.mp3', '.wav', '.flac', '.ogg', '.m4a', '.aac', '.wma', '.ape'];
+const AUDIO_EXTENSIONS = ['.mp3', '.wav', '.flac', '.ogg', '.opus', '.m4a', '.aac', '.wma', '.ape'];
 const BATCH_SIZE = 10;
 
 export interface LibraryIndexRebuildResult extends LibraryIndexClearSummary {
@@ -106,6 +107,18 @@ export class LibraryController extends BaseController {
         return this.libraryCacheManager.getTracks();
     }
 
+    private extractExtendedTrackFields(metadata: TrackMetadata) {
+        return {
+            artists: metadata.artists,
+            albumArtist: metadata.albumArtist,
+            credits: metadata.credits,
+            language: metadata.language,
+            vocalTypeTag: metadata.vocalTypeTag,
+            vocalType: metadata.vocalType,
+            vocalTypeSource: metadata.vocalTypeSource,
+        };
+    }
+
     @IpcHandle('library:validateCache')
     async validateCache(): Promise<any> {
         try {
@@ -117,16 +130,74 @@ export class LibraryController extends BaseController {
             const hasInvalid = result.invalid.length > 0;
             if (hasInvalid) {
                 this.libraryCacheManager.removeInvalidTracks(result.invalid);
-                await this.libraryCacheManager.saveCache();
-                this.emitPlaylistsUpdated();
             }
 
-            console.log(`✅ 缓存验证完成 - 有效: ${result.valid.length}, 无效: ${result.invalid.length}, 已修改: ${result.modified.length}`);
+            // 自动静默补扫：覆盖已修改文件（如 Picard / Vocalcite 更新）以及旧版缓存条目
+            const modifiedItems = Array.isArray(result.modified) ? result.modified : [];
+            const outdatedItems = Array.isArray(result.outdatedMetadata) ? result.outdatedMetadata : [];
+            const refreshTargets: Array<{ track: CachedTrack; stats?: any }> = [
+                ...modifiedItems.map(item => ({track: item.track, stats: item.stats})),
+                ...outdatedItems.map(track => ({track, stats: undefined}))
+            ];
+
+            let refreshedCount = 0;
+            if (refreshTargets.length > 0) {
+                console.log(`🔄 后台静默补扫元数据: ${refreshTargets.length} 首（已修改: ${modifiedItems.length}, 待升级: ${outdatedItems.length}）`);
+                for (let i = 0; i < refreshTargets.length; i += BATCH_SIZE) {
+                    const batch = refreshTargets.slice(i, i + BATCH_SIZE);
+                    await Promise.all(batch.map(async ({track, stats}) => {
+                        try {
+                            const isNetwork = this.networkFileAdapter.isNetworkPath(track.filePath);
+                            const metadata = await this.parseMetadata(
+                                track.filePath,
+                                isNetwork ? this.networkFileAdapter : undefined,
+                                {skipCover: true, skipLyrics: true}
+                            );
+                            const updated = this.libraryCacheManager.updateTrackInCache(
+                                track.filePath,
+                                {
+                                    title: metadata.title || track.title,
+                                    artist: metadata.artist || track.artist,
+                                    album: metadata.album || track.album,
+                                    duration: metadata.duration || track.duration,
+                                    bitrate: metadata.bitrate ?? track.bitrate,
+                                    sampleRate: metadata.sampleRate ?? track.sampleRate,
+                                    year: metadata.year ?? track.year,
+                                    genre: Array.isArray(metadata.genre)
+                                        ? metadata.genre.join(', ')
+                                        : (metadata.genre ?? track.genre),
+                                    track: (metadata as any).track ?? track.track,
+                                    disc: (metadata as any).disc ?? track.disc,
+                                    ...this.extractExtendedTrackFields(metadata)
+                                },
+                                stats
+                            );
+                            if (updated) refreshedCount++;
+                        } catch (error: any) {
+                            console.warn(`⚠️ 静默补扫失败 ${track.filePath}:`, error?.message || error);
+                        }
+                    }));
+                }
+            }
+
+            const cacheChanged = hasInvalid || refreshedCount > 0;
+            let updatedTracks: CachedTrack[] | undefined;
+            if (cacheChanged) {
+                await this.libraryCacheManager.saveCache();
+                this.emitPlaylistsUpdated();
+                if (typeof this.libraryCacheManager.getTracks === 'function') {
+                    updatedTracks = this.libraryCacheManager.getTracks();
+                    this.windowManager.sendToMainWindow('library:updated', updatedTracks);
+                }
+            }
+
+            console.log(`✅ 缓存验证完成 - 有效: ${result.valid.length}, 无效: ${result.invalid.length}, 已修改: ${result.modified.length}, 已补扫: ${refreshedCount}`);
             return {
                 valid: result.valid.length,
                 invalid: result.invalid.length,
                 modified: result.modified.length,
-                tracks: hasInvalid ? this.libraryCacheManager.getTracks() : undefined,
+                refreshed: refreshedCount,
+                tracks: updatedTracks,
                 mountedDrives,
             };
         } catch (error: any) {
@@ -179,12 +250,35 @@ export class LibraryController extends BaseController {
     }
 
     @IpcHandle('library:search')
-    async search(query: string): Promise<any[]> {
+    async search(query: string, fields?: LibrarySearchField[]): Promise<any[]> {
         try {
-            return this.libraryCacheManager.searchTracks(query);
+            return this.libraryCacheManager.searchTracks(query, fields);
         } catch (error) {
             console.error('❌ 搜索失败:', error);
             return [];
+        }
+    }
+
+    @IpcHandle('library:setVocalTypeOverrides')
+    async setVocalTypeOverrides(
+        filePaths: string[],
+        override: VocalTypeOverride | null
+    ): Promise<{ success: boolean; updatedTracks?: CachedTrack[]; error?: string }> {
+        try {
+            if (!Array.isArray(filePaths) || filePaths.length === 0) {
+                return {success: false, error: nativeT('errors:invalidArgumentFormat')};
+            }
+            const updatedTracks = this.libraryCacheManager.setVocalTypeOverrides(filePaths, override);
+            await this.libraryCacheManager.saveCache();
+            const allTracks = this.libraryCacheManager.getTracks();
+            const win = this.windowManager.getMainWindow();
+            if (win) {
+                win.webContents.send('library:updated', allTracks);
+            }
+            return {success: true, updatedTracks};
+        } catch (error: any) {
+            console.error('❌ 设置人声分类覆写失败:', error);
+            return {success: false, error: error.message};
         }
     }
 
@@ -465,6 +559,7 @@ export class LibraryController extends BaseController {
                                 duration: metadata.duration, bitrate: metadata.bitrate, sampleRate: metadata.sampleRate,
                                 year: metadata.year, genre: metadata.genre,
                                 track: (metadata as any).track, disc: (metadata as any).disc,
+                                ...this.extractExtendedTrackFields(metadata),
                                 fileSize: stat.size, embeddedLyrics: metadata.embeddedLyrics
                             },
                             filePath: fp,
@@ -572,6 +667,7 @@ export class LibraryController extends BaseController {
                             duration: metadata.duration, bitrate: metadata.bitrate, sampleRate: metadata.sampleRate,
                             year: metadata.year, genre: metadata.genre,
                             track: (metadata as any).track, disc: (metadata as any).disc,
+                            ...this.extractExtendedTrackFields(metadata),
                             fileSize: stat.size, embeddedLyrics: metadata.embeddedLyrics, isNetworkFile: true
                         },
                         filePath: fp,
@@ -645,12 +741,19 @@ export class LibraryController extends BaseController {
                 return null;
             }
             const metadata = await this.parseMetadata(filePath, this.networkFileAdapter.isNetworkPath(filePath) ? this.networkFileAdapter : undefined);
+            const manualOverride = this.libraryCacheManager.getVocalTypeOverride(filePath) ?? null;
+            const vocalType = manualOverride ?? metadata.vocalType ?? 'unknown';
+            const vocalTypeSource = manualOverride ? 'manual' : (metadata.vocalTypeSource ?? 'unknown');
             return {
                 filePath,
                 title: metadata.title, artist: metadata.artist, album: metadata.album,
                 duration: metadata.duration, bitrate: metadata.bitrate, sampleRate: metadata.sampleRate,
                 year: metadata.year, genre: metadata.genre,
                 track: (metadata as any).track, disc: (metadata as any).disc,
+                ...this.extractExtendedTrackFields(metadata),
+                vocalType,
+                vocalTypeSource,
+                vocalTypeOverride: manualOverride,
                 cover: metadata.cover ? {format: metadata.cover.format, data: Array.from(metadata.cover.data)} : null,
                 embeddedLyrics: metadata.embeddedLyrics
             };
@@ -682,6 +785,13 @@ export class LibraryController extends BaseController {
                     genre: cachedTrack.genre,
                     track: (cachedTrack as any).track,
                     disc: (cachedTrack as any).disc,
+                    artists: cachedTrack.artists,
+                    albumArtist: cachedTrack.albumArtist,
+                    credits: cachedTrack.credits,
+                    language: cachedTrack.language,
+                    vocalTypeTag: cachedTrack.vocalTypeTag,
+                    vocalType: cachedTrack.vocalType,
+                    vocalTypeSource: cachedTrack.vocalTypeSource,
                     cover: null,
                     embeddedLyrics: null
                 };
@@ -705,6 +815,7 @@ export class LibraryController extends BaseController {
                 genre: metadata.genre,
                 track: (metadata as any).track,
                 disc: (metadata as any).disc,
+                ...this.extractExtendedTrackFields(metadata),
                 cover: null,
                 embeddedLyrics: null
             };
@@ -716,37 +827,115 @@ export class LibraryController extends BaseController {
 
     async updateMetadata(filePath: string, metadata: any): Promise<{ success: boolean; updatedMetadata?: any; coverUpdated?: boolean; code?: string; details?: string }> {
         try {
+            const {vocalTypeOverride, ...fileMetadata} = metadata || {};
+            const hasFileTagUpdates = Object.keys(fileMetadata).some(key => fileMetadata[key] !== undefined);
             const isNetwork = this.networkFileAdapter.isNetworkPath(filePath);
-            let result: any;
+            let result: any = {success: true};
 
-            if (isNetwork) {
-                result = await this.updateNetworkFileMetadata(filePath, metadata);
-            } else {
-                if (!this.metadataHandler.isFormatSupported(filePath)) {
-                    return {success: false, code: 'METADATA_UNSUPPORTED_FORMAT', details: path.extname(filePath)};
+            if (hasFileTagUpdates) {
+                if (isNetwork) {
+                    result = await this.updateNetworkFileMetadata(filePath, fileMetadata);
+                } else {
+                    if (!this.metadataHandler.isFormatSupported(filePath)) {
+                        return {success: false, code: 'METADATA_UNSUPPORTED_FORMAT', details: path.extname(filePath)};
+                    }
+                    result = await this.metadataHandler.updateMetadata(filePath, fileMetadata);
                 }
-                result = await this.metadataHandler.updateMetadata(filePath, metadata);
             }
 
             if (result.success) {
-                this.libraryCacheManager.updateTrackInCache(filePath, {
-                    title: metadata.title, artist: metadata.artist,
-                    album: metadata.album, year: metadata.year, genre: metadata.genre
-                });
-                await this.libraryCacheManager.saveCache();
+                if (vocalTypeOverride !== undefined) {
+                    this.libraryCacheManager.setVocalTypeOverride(filePath, vocalTypeOverride);
+                }
 
-                // 返回更新后的元数据
+                let newStats: any;
+                let parsedMeta: TrackMetadata | null = null;
+                if (hasFileTagUpdates) {
+                    try {
+                        newStats = isNetwork
+                            ? await this.networkFileAdapter.stat(filePath)
+                            : await fs.promises.stat(filePath);
+                    } catch {
+                    }
+                    try {
+                        parsedMeta = await this.parseMetadata(
+                            filePath,
+                            isNetwork ? this.networkFileAdapter : undefined,
+                            {skipCover: true, skipLyrics: true}
+                        );
+                    } catch {
+                    }
+                }
+
+                if (parsedMeta) {
+                    this.libraryCacheManager.updateTrackInCache(filePath, {
+                        title: parsedMeta.title,
+                        artist: parsedMeta.artist,
+                        album: parsedMeta.album,
+                        year: parsedMeta.year,
+                        genre: Array.isArray(parsedMeta.genre) ? parsedMeta.genre.join(', ') : parsedMeta.genre,
+                        ...this.extractExtendedTrackFields(parsedMeta)
+                    }, newStats);
+                } else if (hasFileTagUpdates) {
+                    const fallbackPatch: Record<string, any> = {};
+                    if (fileMetadata.title !== undefined) fallbackPatch.title = fileMetadata.title;
+                    if (fileMetadata.artist !== undefined) fallbackPatch.artist = fileMetadata.artist;
+                    if (fileMetadata.album !== undefined) fallbackPatch.album = fileMetadata.album;
+                    if (fileMetadata.year !== undefined) fallbackPatch.year = fileMetadata.year;
+                    if (fileMetadata.genre !== undefined) fallbackPatch.genre = fileMetadata.genre;
+                    if (fileMetadata.artists !== undefined) fallbackPatch.artists = fileMetadata.artists;
+                    if (fileMetadata.language !== undefined) fallbackPatch.language = fileMetadata.language || undefined;
+                    if (fileMetadata.vocalTypeTag !== undefined) fallbackPatch.vocalTypeTag = fileMetadata.vocalTypeTag || undefined;
+                    if (
+                        fileMetadata.composer !== undefined ||
+                        fileMetadata.lyricist !== undefined ||
+                        fileMetadata.arranger !== undefined ||
+                        fileMetadata.mixer !== undefined
+                    ) {
+                        const existingCredits = this.libraryCacheManager.getTrackByPath(filePath)?.credits;
+                        fallbackPatch.credits = {
+                            composer: fileMetadata.composer ?? existingCredits?.composer ?? [],
+                            lyricist: fileMetadata.lyricist ?? existingCredits?.lyricist ?? [],
+                            arranger: fileMetadata.arranger ?? existingCredits?.arranger ?? [],
+                            mixer: fileMetadata.mixer ?? existingCredits?.mixer ?? []
+                        };
+                    }
+                    this.libraryCacheManager.updateTrackInCache(filePath, fallbackPatch, newStats);
+                }
+
+                await this.libraryCacheManager.saveCache();
+                this.emitPlaylistsUpdated();
+                const allTracks = this.libraryCacheManager.getTracks();
+                const win = this.windowManager.getMainWindow();
+                if (win) {
+                    win.webContents.send('library:updated', allTracks);
+                }
+
+                const cachedAfter = this.libraryCacheManager.getTrackByPath(filePath);
                 return {
                     success: true,
-                    updatedMetadata: {
+                    updatedMetadata: cachedAfter ? {
                         filePath,
-                        title: metadata.title,
-                        artist: metadata.artist,
-                        album: metadata.album,
-                        year: metadata.year,
-                        genre: metadata.genre
+                        title: cachedAfter.title,
+                        artist: cachedAfter.artist,
+                        artists: cachedAfter.artists,
+                        album: cachedAfter.album,
+                        year: cachedAfter.year,
+                        genre: cachedAfter.genre,
+                        credits: cachedAfter.credits,
+                        language: cachedAfter.language,
+                        vocalTypeTag: cachedAfter.vocalTypeTag,
+                        vocalType: cachedAfter.vocalType,
+                        vocalTypeSource: cachedAfter.vocalTypeSource
+                    } : {
+                        filePath,
+                        title: fileMetadata.title,
+                        artist: fileMetadata.artist,
+                        album: fileMetadata.album,
+                        year: fileMetadata.year,
+                        genre: fileMetadata.genre
                     },
-                    coverUpdated: !!metadata.cover
+                    coverUpdated: !!fileMetadata.cover
                 };
             }
             return {success: false, code: isNetwork ? 'METADATA_NETWORK_FAILED' : 'METADATA_UPDATE_FAILED', details: result.error};
@@ -1569,6 +1758,7 @@ export class LibraryController extends BaseController {
             genre: Array.isArray(metadata.genre) ? metadata.genre.join(', ') : (metadata.genre || ''),
             track: (metadata as any).track,
             disc: (metadata as any).disc,
+            ...this.extractExtendedTrackFields(metadata),
             embeddedLyrics: metadata.embeddedLyrics,
             fileSize: stats.size || 0,
             isNetworkFile: isNetwork
