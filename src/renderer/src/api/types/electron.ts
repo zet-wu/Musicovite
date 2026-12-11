@@ -1,5 +1,5 @@
 import type {Result, Unsubscribe} from './common';
-import type {CacheStatistics, GetTracksOptions, Playlist, Track} from './library';
+import type {CacheStatistics, GetTracksOptions, LibrarySearchField, Playlist, Track, VocalTypeOverride} from './library';
 import type {AmllLyricLine} from '@applemusic-like-lyrics/ttml';
 import type {LyricsBinding, LyricsSelectionMode, LyricsSourceRef} from '@/features/lyrics/domain/types';
 import type {DesktopLyricsPlaybackState} from './playback';
@@ -138,11 +138,12 @@ export interface ElectronLibraryAPI {
     addTrackToLibrary(audioFile: Partial<Track> | unknown): Promise<{success: boolean; track?: Track; error?: string; isNew?: boolean}>;
     getTracks(options?: GetTracksOptions): Promise<Track[]>;
     getPlaylists(): Promise<Playlist[]>;
-    search(query: string): Promise<Track[]>;
+    search(query: string, fields?: LibrarySearchField[]): Promise<Track[]>;
     getTrackMetadata(filePath: string): Promise<Track | null>;
     getTrackCover(filePath: string): Promise<EmbeddedTrackCover | null>;
     getTrackPlaybackMetadata(filePath: string): Promise<Track | null>;
     updateTrackMetadata(data: unknown): Promise<{success: boolean; code?: string; details?: string; updatedMetadata?: Track}>;
+    setVocalTypeOverrides(filePaths: string[], override: VocalTypeOverride | null): Promise<{success: boolean; updatedTracks?: Track[]; error?: string}>;
     createPlaylist(name: string, description?: string): Promise<unknown>;
     getPlaylistDetail(playlistId: string): Promise<PlaylistDetailResult>;
     deletePlaylist(playlistId: string): Promise<unknown>;

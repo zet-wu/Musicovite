@@ -5,6 +5,28 @@
 
 import {FilePath, QueryOptions} from "@api/types/common";
 
+export type CreditRole = 'composer' | 'lyricist' | 'arranger' | 'mixer';
+
+export interface TrackCredits {
+    composer?: string[];
+    lyricist?: string[];
+    arranger?: string[];
+    mixer?: string[];
+}
+
+export type VocalType = 'vocal' | 'instrumental' | 'unknown';
+export type VocalTypeOverride = 'vocal' | 'instrumental';
+export type VocalTypeSource = 'manual' | 'tag' | 'language' | 'unknown';
+export type LibrarySearchField =
+    | 'title'
+    | 'artist'
+    | 'album'
+    | 'composer'
+    | 'lyricist'
+    | 'arranger'
+    | 'mixer'
+    | 'fileName';
+
 /**
  * 音乐元数据
  */
@@ -13,6 +35,7 @@ export interface Track {
     fileId?: string;
     title: string;
     artist: string;
+    artists?: string[];
     album?: string;
     albumArtist?: string;
     year?: number;
@@ -40,6 +63,13 @@ export interface Track {
     lyricsContent?: string;
     lyricsFormat?: string;
     cover?: string | null;
+    credits?: TrackCredits;
+    language?: string;
+    vocalTypeTag?: VocalTypeOverride;
+    vocalTypeOverride?: VocalTypeOverride | null;
+    vocalType?: VocalType;
+    vocalTypeSource?: VocalTypeSource;
+    metadataVersion?: number;
 
     [key: string]: any;
 }

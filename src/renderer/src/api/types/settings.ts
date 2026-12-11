@@ -23,6 +23,7 @@ export interface MusicBoxSettings {
     statistics?: boolean;
     recentPlay?: boolean;
     artistsPage?: boolean;
+    creatorsPage?: boolean;
     albumsPage?: boolean;
     artistViewMode?: ArtistViewMode;
     albumViewMode?: AlbumViewMode;

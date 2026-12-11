@@ -7,6 +7,7 @@ export type AppView =
     | 'favorites'
     | 'recent'
     | 'artists'
+    | 'creators'
     | 'albums'
     | 'playlists'
     | 'statistics'
