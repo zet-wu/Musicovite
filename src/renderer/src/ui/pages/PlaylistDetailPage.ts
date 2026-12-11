@@ -89,6 +89,7 @@ class PlaylistDetailPage extends Component {
     private favoriteUnsubscribe: Unsubscribe | null = null;
     private networkCoverPreferenceUnsubscribe: Unsubscribe | null = null;
     private libraryFilterUnsubscribe: Unsubscribe | null = null;
+    private readonly filterScopeOwnerId = 'playlist-detail-page';
     private trackRows: PlaylistTrackRow[] = [];
     private readonly selectedTrackKeys = new Set<string>();
     private readonly trackSurface: AdaptiveCollectionSurface<PlaylistTrackRow>;
@@ -217,6 +218,7 @@ class PlaylistDetailPage extends Component {
         this.selectedTracks.clear();
         this.selectedTrackKeys.clear();
 
+        libraryFilterService.clearScopeTracks(this.filterScopeOwnerId);
         this.hideCoverContextMenu();
         this.playlistCoverTrackDialog.hide();
 
@@ -245,6 +247,7 @@ class PlaylistDetailPage extends Component {
             this.networkCoverPreferenceUnsubscribe();
             this.networkCoverPreferenceUnsubscribe = null;
         }
+        libraryFilterService.clearScopeTracks(this.filterScopeOwnerId);
         if (this.libraryFilterUnsubscribe) {
             this.libraryFilterUnsubscribe();
             this.libraryFilterUnsubscribe = null;
@@ -771,6 +774,9 @@ class PlaylistDetailPage extends Component {
             } else {
                 console.error('❌ PlaylistDetailPage: 加载歌单歌曲失败', result.error);
                 this.sourceTracks = [];
+                if (this.isVisible) {
+                    libraryFilterService.setScopeTracks(this.filterScopeOwnerId, this.sourceTracks);
+                }
                 this.tracks = [];
                 this.trackRows = [];
                 this.clearSelection();
@@ -785,6 +791,9 @@ class PlaylistDetailPage extends Component {
             }
             console.error('❌ PlaylistDetailPage: 加载歌单歌曲失败', error);
             this.sourceTracks = [];
+            if (this.isVisible) {
+                libraryFilterService.setScopeTracks(this.filterScopeOwnerId, this.sourceTracks);
+            }
             this.tracks = [];
             this.trackRows = [];
             this.clearSelection();
@@ -1509,6 +1518,9 @@ class PlaylistDetailPage extends Component {
     }
 
     private applySourceTracks(): void {
+        if (this.isVisible) {
+            libraryFilterService.setScopeTracks(this.filterScopeOwnerId, this.sourceTracks);
+        }
         let nextTracks = this.searchTrackIds
             ? this.sourceTracks.filter((track) => this.searchTrackIds?.has(this.getTrackIdentity(track)))
             : [...this.sourceTracks];
