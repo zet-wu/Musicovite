@@ -11,7 +11,6 @@ import {t, th} from '@/shared/i18n';
 import type {LibrarySearchField, Track, VocalType} from '@api/types/library';
 import {
     ALL_SEARCH_FIELDS,
-    ALL_VOCAL_TYPES,
     libraryFilterService
 } from '@/features/library/service/LibraryFilterService';
 import {libraryDataService} from '@/features/library/service/LibraryDataService';
@@ -57,6 +56,7 @@ class Search extends Component {
     private libraryTracks: Track[] = [];
     private filterUnsubscribe: (() => void) | null = null;
     private scopeUnsubscribe: (() => void) | null = null;
+    private scopeTracksUnsubscribe: (() => void) | null = null;
 
     constructor() {
         super('#search-input');
@@ -110,7 +110,7 @@ class Search extends Component {
                 e.stopPropagation();
                 this.scopeOpen = false;
                 this.filterOpen = !this.filterOpen;
-                if (this.filterOpen && this.libraryTracks.length === 0) {
+                if (this.filterOpen && libraryFilterService.getScopeTracks() === null && this.libraryTracks.length === 0) {
                     try {
                         this.libraryTracks = await libraryDataService.getTracks();
                     } catch {
@@ -160,6 +160,12 @@ class Search extends Component {
             this.syncBadges();
             if (this.scopeOpen) {
                 this.renderScopePopover();
+            }
+        });
+
+        this.scopeTracksUnsubscribe = libraryFilterService.onScopeTracksChanged(() => {
+            if (this.filterOpen) {
+                this.renderFilterPopover();
             }
         });
     }
@@ -245,7 +251,9 @@ class Search extends Component {
     private renderFilterPopover(): void {
         if (!this.filterPopover) return;
         const criteria = libraryFilterService.getFilterCriteria();
-        const languages = libraryFilterService.getAvailableLanguages(this.libraryTracks);
+        const activeTracks = libraryFilterService.getScopeTracks() ?? this.libraryTracks;
+        const vocalTypes = libraryFilterService.getAvailableVocalTypes(activeTracks);
+        const languages = libraryFilterService.getAvailableLanguages(activeTracks);
         const hasFilters = libraryFilterService.hasActiveFilters();
 
         const chipCheckSvg = '<svg class="m3-chip-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>';
@@ -256,17 +264,20 @@ class Search extends Component {
             </div>
             <div class="m3-popover-section">
                 <div class="m3-popover-section-title">${th('messages:vocalTypeLabel')}</div>
-                <div class="m3-chip-group">
-                    ${ALL_VOCAL_TYPES.map(type => {
-                        const active = criteria.vocalTypes.includes(type);
-                        return `
-                            <button type="button" class="m3-filter-chip ${active ? 'active' : ''}" data-vocal-type="${type}" aria-pressed="${active ? 'true' : 'false'}">
-                                ${active ? chipCheckSvg : ''}
-                                <span>${this.escapeHtml(getVocalTypeLabel(type))}</span>
-                            </button>
-                        `;
-                    }).join('')}
-                </div>
+                ${vocalTypes.length > 0 ? `
+                    <div class="m3-chip-group">
+                        ${vocalTypes.map(item => {
+                            const active = criteria.vocalTypes.includes(item.type);
+                            return `
+                                <button type="button" class="m3-filter-chip ${active ? 'active' : ''}" data-vocal-type="${item.type}" aria-pressed="${active ? 'true' : 'false'}">
+                                    ${active ? chipCheckSvg : ''}
+                                    <span>${this.escapeHtml(getVocalTypeLabel(item.type))}</span>
+                                    <span class="m3-chip-count">${item.count}</span>
+                                </button>
+                            `;
+                        }).join('')}
+                    </div>
+                ` : `<div class="m3-popover-empty">${th('app:0Tracks')}</div>`}
             </div>
             <div class="m3-popover-section">
                 <div class="m3-popover-section-title">${th('messages:languageLabel')}</div>
@@ -344,6 +355,8 @@ class Search extends Component {
         this.filterUnsubscribe = null;
         this.scopeUnsubscribe?.();
         this.scopeUnsubscribe = null;
+        this.scopeTracksUnsubscribe?.();
+        this.scopeTracksUnsubscribe = null;
 
         if (this.element && !this.isDestroyed) {
             this.element.value = '';

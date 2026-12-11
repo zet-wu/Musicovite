@@ -252,4 +252,69 @@ describe('LibraryFilterService 搜索范围持久化与跨页交集筛选', () =
         expect(getLocalizedLanguageName('qaa')).toBe('Constructed language');
         await setLocalePreference('zh-CN');
     });
+
+    it('页面作用域筛选：仅展示当前页存在的选项与计数，已选但当前页为 0 的选项保留直至取消选中', () => {
+        const service = new LibraryFilterService();
+        const pageATracks = [
+            createTrack({title: 'Vocal JP', language: 'jpn', vocalType: 'vocal'}),
+            createTrack({title: 'Inst ZXX', language: 'zxx', vocalType: 'instrumental'})
+        ];
+        const pageBTracks = [
+            createTrack({title: 'Only Vocal EN', language: 'eng', vocalType: 'vocal'})
+        ];
+
+        const scopeChangeEvents: number[] = [];
+        const off = service.onScopeTracksChanged(() => {
+            scopeChangeEvents.push(1);
+        });
+
+        // 注册页面 A 作用域
+        service.setScopeTracks('page-a', pageATracks);
+        expect(service.getScopeTracks()).toHaveLength(2);
+        expect(service.getAvailableVocalTypes(service.getScopeTracks()!)).toEqual([
+            {type: 'vocal', count: 1},
+            {type: 'instrumental', count: 1}
+        ]);
+        expect(service.getAvailableLanguages(service.getScopeTracks()!).map((item) => [item.code, item.count])).toEqual([
+            ['jpn', 1],
+            ['zxx', 1]
+        ]);
+
+        // 在页面 A 选中 instrumental 和 zxx
+        service.toggleVocalType('instrumental');
+        service.toggleLanguage('zxx');
+
+        // 切换到页面 B：页面 B 只有 vocal + eng
+        service.setScopeTracks('page-b', pageBTracks);
+        // 旧页面 A 延迟触发 clearScopeTracks('page-a') 不应清掉页面 B 的作用域
+        service.clearScopeTracks('page-a');
+        expect(service.getScopeTracks()).toHaveLength(1);
+
+        // 页面 B 下：vocal=1，已选但当前页不存在的 instrumental=0 保留，未选且为 0 的 unknown 不展示
+        expect(service.getAvailableVocalTypes(service.getScopeTracks()!)).toEqual([
+            {type: 'vocal', count: 1},
+            {type: 'instrumental', count: 0}
+        ]);
+        // 语言同理：eng=1，已选的 zxx=0 保留，jpn 不展示
+        expect(service.getAvailableLanguages(service.getScopeTracks()!).map((item) => [item.code, item.count])).toEqual([
+            ['eng', 1],
+            ['zxx', 0]
+        ]);
+
+        // 取消选中 instrumental 和 zxx 后，它们应立即从候选项中消失
+        service.toggleVocalType('instrumental');
+        service.toggleLanguage('zxx');
+        expect(service.getAvailableVocalTypes(service.getScopeTracks()!)).toEqual([
+            {type: 'vocal', count: 1}
+        ]);
+        expect(service.getAvailableLanguages(service.getScopeTracks()!).map((item) => [item.code, item.count])).toEqual([
+            ['eng', 1]
+        ]);
+
+        // 页面 B 离开时清除作用域，回到 null（由调用方回退全库）
+        service.clearScopeTracks('page-b');
+        expect(service.getScopeTracks()).toBeNull();
+        expect(scopeChangeEvents.length).toBeGreaterThanOrEqual(3);
+        off();
+    });
 });

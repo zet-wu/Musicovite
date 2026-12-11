@@ -69,6 +69,8 @@ interface TrackCollectionDetailOptions {
  * 为艺术家、专辑等只读歌曲集合提供统一的歌单式详情交互。
  */
 export class TrackCollectionDetail {
+    private static nextScopeOwnerSeq = 0;
+    private readonly filterScopeOwnerId = `track-collection-detail:${++TrackCollectionDetail.nextScopeOwnerSeq}`;
     private model: TrackCollectionDetailModel | null = null;
     private filteredTracks: Track[] = [];
     private searchQuery = '';
@@ -149,6 +151,7 @@ export class TrackCollectionDetail {
             && this.container.firstElementChild
         );
         this.model = model;
+        libraryFilterService.setScopeTracks(this.filterScopeOwnerId, model.tracks);
         this.recomputeFilteredTracks();
         this.clearSelection();
         this.render(preserveScroll);
@@ -156,6 +159,7 @@ export class TrackCollectionDetail {
 
     hide(): void {
         this.viewGeneration++;
+        libraryFilterService.clearScopeTracks(this.filterScopeOwnerId);
         this.coverLoadQueue.beginBatch();
         this.surface.destroy();
         this.model = null;

@@ -39,15 +39,24 @@ export interface LanguageOption {
     count: number;
 }
 
+export interface VocalTypeOption {
+    type: VocalType;
+    count: number;
+}
+
 type FilterListener = (criteria: LibraryFilterCriteria) => void;
 type SearchScopeListener = (fields: LibrarySearchField[]) => void;
+type ScopeTracksListener = () => void;
 
 export class LibraryFilterService {
     private searchFields: LibrarySearchField[];
     private vocalTypes: VocalType[] = [];
     private languages: string[] = [];
+    private scopeOwnerId: string | null = null;
+    private scopeTracks: Track[] | null = null;
     private readonly filterListeners = new Set<FilterListener>();
     private readonly searchScopeListeners = new Set<SearchScopeListener>();
+    private readonly scopeTracksListeners = new Set<ScopeTracksListener>();
 
     constructor() {
         this.searchFields = this.loadSearchFields();
@@ -258,6 +267,46 @@ export class LibraryFilterService {
             });
     }
 
+    getAvailableVocalTypes(tracks: Track[]): VocalTypeOption[] {
+        const counts = new Map<VocalType, number>();
+        for (const track of tracks) {
+            const type: VocalType = track.vocalType || 'unknown';
+            counts.set(type, (counts.get(type) || 0) + 1);
+        }
+
+        const options: VocalTypeOption[] = [];
+        for (const type of ALL_VOCAL_TYPES) {
+            const count = counts.get(type) || 0;
+            // 仅展示当前页面存在的选项；若该项已在其他页面被选中，保留显示为 0 以便取消
+            if (count > 0 || this.vocalTypes.includes(type)) {
+                options.push({type, count});
+            }
+        }
+        return options;
+    }
+
+    setScopeTracks(ownerId: string, tracks: Track[]): void {
+        this.scopeOwnerId = ownerId;
+        this.scopeTracks = tracks;
+        this.emitScopeTracksChanged();
+    }
+
+    clearScopeTracks(ownerId?: string): void {
+        if (ownerId !== undefined && this.scopeOwnerId !== ownerId) {
+            return;
+        }
+        if (this.scopeOwnerId === null && this.scopeTracks === null) {
+            return;
+        }
+        this.scopeOwnerId = null;
+        this.scopeTracks = null;
+        this.emitScopeTracksChanged();
+    }
+
+    getScopeTracks(): Track[] | null {
+        return this.scopeTracks;
+    }
+
     onFilterChanged(listener: FilterListener): () => void {
         this.filterListeners.add(listener);
         return () => this.filterListeners.delete(listener);
@@ -268,6 +317,11 @@ export class LibraryFilterService {
         return () => this.searchScopeListeners.delete(listener);
     }
 
+    onScopeTracksChanged(listener: ScopeTracksListener): () => void {
+        this.scopeTracksListeners.add(listener);
+        return () => this.scopeTracksListeners.delete(listener);
+    }
+
     private emitFilterChanged(): void {
         const snapshot = this.getFilterCriteria();
         this.filterListeners.forEach(listener => listener(snapshot));
@@ -276,6 +330,10 @@ export class LibraryFilterService {
     private emitSearchScopeChanged(): void {
         const snapshot = this.getSearchFields();
         this.searchScopeListeners.forEach(listener => listener(snapshot));
+    }
+
+    private emitScopeTracksChanged(): void {
+        this.scopeTracksListeners.forEach(listener => listener());
     }
 }
 
