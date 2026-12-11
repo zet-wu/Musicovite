@@ -67,6 +67,7 @@ export class EmbeddedCoverService {
             '.flac': 'audio/flac',
             '.wav': 'audio/wav',
             '.ogg': 'audio/ogg',
+            '.opus': 'audio/ogg',
             '.m4a': 'audio/mp4',
             '.aac': 'audio/aac',
             '.wma': 'audio/x-ms-wma',

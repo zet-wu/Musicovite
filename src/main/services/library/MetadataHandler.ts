@@ -8,13 +8,14 @@ import {spawn} from 'child_process';
 import {app} from 'electron';
 
 const METADATA_HANDLERS: Record<string, string> = {
-    '.mp3': 'nodeid3',
+    '.mp3': 'mutagen_or_nodeid3',
     '.flac': 'mutagen',
     '.m4a': 'mutagen',
     '.mp4': 'mutagen',
     '.ogg': 'mutagen',
+    '.opus': 'mutagen',
     '.aac': 'mutagen',
-    '.wav': 'unsupported',
+    '.wav': 'mutagen',
     '.wma': 'unsupported'
 };
 
@@ -25,6 +26,14 @@ export interface MetadataInput {
     year?: string | number;
     genre?: string;
     cover?: number[] | null;
+    // 扩展多值标签与分类标签
+    artists?: string[];
+    composer?: string[];
+    lyricist?: string[];
+    arranger?: string[];
+    mixer?: string[];
+    language?: string | null;
+    vocalTypeTag?: 'vocal' | 'instrumental' | '' | null;
 }
 
 interface CommandResult {
@@ -47,6 +56,7 @@ export class MetadataHandler {
     private pythonPath: string | null = null;
     private scriptPath: string;
     private scriptAvailable = false;
+    private mutagenAvailable = false;
     private initialized = false;
     private useExecutable = false;
     private executablePath: string;
@@ -112,13 +122,14 @@ export class MetadataHandler {
             if (execStats) {
                 console.log(`✅ 找到打包后的可执行文件: ${this.executablePath}`);
                 this.useExecutable = true;
+                this.mutagenAvailable = true;
                 this.initialized = true;
                 return true;
             }
 
             this.pythonPath = await this.detectPython();
             if (!this.pythonPath) {
-                console.warn('⚠️ 未检测到Python环境，将只支持MP3格式的元数据修改');
+                console.warn('⚠️ 未检测到Python环境，将只支持MP3格式的基础元数据修改');
                 this.initialized = true;
                 return false;
             }
@@ -132,9 +143,9 @@ export class MetadataHandler {
                 return false;
             }
 
-            const mutagenAvailable = await this.checkMutagenAvailability();
-            if (!mutagenAvailable) {
-                console.warn('⚠️ Python mutagen库不可用，将只支持MP3格式的元数据修改');
+            this.mutagenAvailable = await this.checkMutagenAvailability();
+            if (!this.mutagenAvailable) {
+                console.warn('⚠️ Python mutagen库不可用，将只支持MP3格式的基础元数据修改');
                 this.initialized = true;
                 return false;
             }
@@ -156,6 +167,10 @@ export class MetadataHandler {
         if (!this.initialized) {
             await this.initialize();
         }
+    }
+
+    private isMutagenReady(): boolean {
+        return this.useExecutable || (Boolean(this.pythonPath) && this.scriptAvailable && this.mutagenAvailable);
     }
 
     private async detectPython(): Promise<string | null> {
@@ -192,7 +207,11 @@ export class MetadataHandler {
         await this.ensureInitialized();
 
         switch (this.getHandlerType(filePath)) {
-            case 'nodeid3':
+            case 'mutagen_or_nodeid3':
+                // MP3 优先使用 mutagen（无损保留非编辑帧并完整支持多值扩展标签），不可用时回退 NodeID3.update
+                if (this.isMutagenReady()) {
+                    return this.updateWithMutagen(filePath, metadata);
+                }
                 return this.updateWithNodeID3(filePath, metadata);
             case 'mutagen':
                 return this.updateWithMutagen(filePath, metadata);
@@ -208,15 +227,31 @@ export class MetadataHandler {
     }
 
     private async updateWithNodeID3(filePath: string, metadata: MetadataInput): Promise<MetadataResult> {
+        const hasExtendedFields = (
+            metadata.artists !== undefined ||
+            metadata.arranger !== undefined ||
+            metadata.mixer !== undefined ||
+            metadata.vocalTypeTag !== undefined
+        );
+        if (hasExtendedFields) {
+            return {
+                success: false,
+                error: '当前环境缺少 Python/Mutagen，无法写入演唱者列表、编曲、混音或人声/纯音乐标签',
+                errorType: 'mutagen_required'
+            };
+        }
+
         try {
             const NodeID3 = require('node-id3');
-            const tags: any = {
-                title: (metadata.title || '').toString().trim(),
-                artist: (metadata.artist || '').toString().trim(),
-                album: (metadata.album || '').toString().trim(),
-                year: (metadata.year || '').toString().trim(),
-                genre: (metadata.genre || '').toString().trim()
-            };
+            const tags: any = {};
+            if (metadata.title !== undefined) tags.title = (metadata.title || '').toString().trim();
+            if (metadata.artist !== undefined) tags.artist = (metadata.artist || '').toString().trim();
+            if (metadata.album !== undefined) tags.album = (metadata.album || '').toString().trim();
+            if (metadata.year !== undefined) tags.year = (metadata.year || '').toString().trim();
+            if (metadata.genre !== undefined) tags.genre = (metadata.genre || '').toString().trim();
+            if (metadata.composer !== undefined) tags.composer = metadata.composer.join('/');
+            if (metadata.lyricist !== undefined) tags.lyricist = metadata.lyricist.join('/');
+            if (metadata.language !== undefined) tags.language = (metadata.language || '').toString().trim().toLowerCase();
 
             if (metadata.cover && Array.isArray(metadata.cover)) {
                 tags.image = {
@@ -227,7 +262,8 @@ export class MetadataHandler {
                 };
             }
 
-            const result = NodeID3.write(tags, filePath);
+            // 使用 update 而非 write，避免覆盖文件中已有的自定义帧
+            const result = NodeID3.update(tags, filePath);
             if (result === true) {
                 return {success: true, message: 'MP3元数据更新成功', method: 'NodeID3'};
             }
@@ -249,13 +285,25 @@ export class MetadataHandler {
         let tempMetadataFile: string | null = null;
 
         try {
-            const metadataJson: any = {
-                title: metadata.title,
-                artist: metadata.artist,
-                album: metadata.album,
-                year: metadata.year,
-                genre: metadata.genre
+            const metadataJson: Record<string, any> = {};
+            const assignIfDefined = (key: keyof MetadataInput) => {
+                if (metadata[key] !== undefined) {
+                    metadataJson[key] = metadata[key];
+                }
             };
+
+            assignIfDefined('title');
+            assignIfDefined('artist');
+            assignIfDefined('album');
+            assignIfDefined('year');
+            assignIfDefined('genre');
+            assignIfDefined('artists');
+            assignIfDefined('composer');
+            assignIfDefined('lyricist');
+            assignIfDefined('arranger');
+            assignIfDefined('mixer');
+            assignIfDefined('language');
+            assignIfDefined('vocalTypeTag');
 
             if (metadata.cover && Array.isArray(metadata.cover)) {
                 const coverBuffer = Buffer.from(metadata.cover);

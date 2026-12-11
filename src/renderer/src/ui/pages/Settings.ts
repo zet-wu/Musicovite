@@ -115,6 +115,7 @@ class Settings extends Component {
         this.statisticsToggle = this.element.querySelector('#statistics-toggle');
         this.recentPlayToggle = this.element.querySelector('#recent-play-toggle');
         this.artistsPageToggle = this.element.querySelector('#artists-page-toggle');
+        this.creatorsPageToggle = this.element.querySelector('#creators-page-toggle');
         this.albumsPageToggle = this.element.querySelector('#albums-page-toggle');
         this.splitAlbumsByArtistToggle = this.element.querySelector('#split-albums-by-artist-toggle');
         this.showTrackCoversToggle = this.element.querySelector('#show-track-covers-toggle');
@@ -385,6 +386,7 @@ class Settings extends Component {
         this.statisticsToggle.checked = initialValues.statistics;
         this.recentPlayToggle.checked = initialValues.recentPlay;
         this.artistsPageToggle.checked = initialValues.artistsPage;
+        if (this.creatorsPageToggle) this.creatorsPageToggle.checked = initialValues.creatorsPage;
         this.albumsPageToggle.checked = initialValues.albumsPage;
         this.splitAlbumsByArtistToggle.checked = initialValues.splitAlbumsByArtist;
         this.showTrackCoversToggle.checked = initialValues.showTrackCovers;
@@ -662,6 +664,7 @@ class Settings extends Component {
             statisticsToggle: this.statisticsToggle,
             recentPlayToggle: this.recentPlayToggle,
             artistsPageToggle: this.artistsPageToggle,
+            creatorsPageToggle: this.creatorsPageToggle,
             albumsPageToggle: this.albumsPageToggle,
             splitAlbumsByArtistToggle: this.splitAlbumsByArtistToggle,
             showTrackCoversToggle: this.showTrackCoversToggle,

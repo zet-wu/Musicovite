@@ -43,6 +43,7 @@ export interface PlaybackComponentBindingHost {
     handleDeleteTrack(track: Track, index: number): Promise<void>;
     handleBatchDelete(selectedTracks: Track[] | null | undefined, track: Track, index: number): Promise<void>;
     handleEditTrackInfo(track: Track, index: number): Promise<void>;
+    handleSetVocalTypeOverrides(tracks: Track[], override: 'vocal' | 'instrumental' | null): Promise<void>;
     moveQueueEntry(queueId: string, targetIndex: number): boolean;
 }
 
@@ -137,4 +138,13 @@ export function bindPlaybackComponentEvents({
     components.contextMenu.on('selectLyrics', async ({track}: ContextMenuPayload) => {
         if (track) await getLyricsSourcePicker().open(track);
     });
+
+    components.contextMenu.on(
+        'setVocalTypeOverride',
+        async ({tracks, override}: {tracks: Track[]; override: 'vocal' | 'instrumental' | null}) => {
+            if (Array.isArray(tracks) && tracks.length > 0) {
+                await app.handleSetVocalTypeOverrides(tracks, override);
+            }
+        }
+    );
 }

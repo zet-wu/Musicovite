@@ -16,5 +16,7 @@
   "createdAt": "Created {{date}}",
   "loadingFolder": "Loading tracks in {{name}}...",
   "band": "Band #{{id}}",
-  "sortToggle": "Toggle sort direction"
+  "sortToggle": "Toggle sort direction",
+  "creators_one": "{{count}} creator",
+  "creators_other": "{{count}} creators"
 }

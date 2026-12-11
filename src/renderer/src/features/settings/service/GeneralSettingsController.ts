@@ -20,6 +20,7 @@ export interface GeneralSettingsElements {
     statisticsToggle: HTMLInputElement | null;
     recentPlayToggle: HTMLInputElement | null;
     artistsPageToggle: HTMLInputElement | null;
+    creatorsPageToggle: HTMLInputElement | null;
     albumsPageToggle: HTMLInputElement | null;
     splitAlbumsByArtistToggle: HTMLInputElement | null;
     showTrackCoversToggle: HTMLInputElement | null;
@@ -93,6 +94,7 @@ class GeneralSettingsController {
         this.bindCheckedSetting(elements.statisticsToggle, 'statistics', callbacks, scope, 'statisticsEnabled');
         this.bindCheckedSetting(elements.recentPlayToggle, 'recentPlay', callbacks, scope, 'recentPlayEnabled');
         this.bindCheckedSetting(elements.artistsPageToggle, 'artistsPage', callbacks, scope, 'artistsPageEnabled');
+        this.bindCheckedSetting(elements.creatorsPageToggle, 'creatorsPage', callbacks, scope, 'creatorsPageEnabled');
         this.bindCheckedSetting(elements.albumsPageToggle, 'albumsPage', callbacks, scope, 'albumsPageEnabled');
         this.bindCheckedSetting(
             elements.splitAlbumsByArtistToggle,

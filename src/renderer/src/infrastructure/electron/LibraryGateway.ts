@@ -1,6 +1,6 @@
 import {ElectronNamespaceAdapter} from './ElectronBridge';
 import type {Result, Unsubscribe} from '@api/types/common';
-import type {CacheStatistics, GetTracksOptions, Playlist, Track} from '@api/types/library';
+import type {CacheStatistics, GetTracksOptions, LibrarySearchField, Playlist, Track, VocalTypeOverride} from '@api/types/library';
 import type {CacheValidationResult, ScanProgress} from '@api/types/events';
 import type {
     EmbeddedTrackCover,
@@ -98,8 +98,8 @@ class LibraryGateway extends ElectronNamespaceAdapter<'library'> {
         return this.call('getPlaylists');
     }
 
-    search(query: string): Promise<Track[]> {
-        return this.call('search', query);
+    search(query: string, fields?: LibrarySearchField[]): Promise<Track[]> {
+        return this.call('search', query, fields);
     }
 
     getTrackMetadata(filePath: string): Promise<Track | null> {
@@ -116,6 +116,10 @@ class LibraryGateway extends ElectronNamespaceAdapter<'library'> {
 
     updateTrackMetadata(data: unknown): Promise<{success: boolean; code?: string; details?: string; updatedMetadata?: Track}> {
         return this.call('updateTrackMetadata', data);
+    }
+
+    setVocalTypeOverrides(filePaths: string[], override: VocalTypeOverride | null): Promise<{success: boolean; updatedTracks?: Track[]; error?: string}> {
+        return this.call('setVocalTypeOverrides', filePaths, override);
     }
 
     getCacheStatistics(): Promise<CacheStatistics | null> {

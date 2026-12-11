@@ -16,5 +16,7 @@
   "createdAt": "创建于 {{date}}",
   "loadingFolder": "正在加载 {{name}} 中的歌曲...",
   "band": "频段 #{{id}}",
-  "sortToggle": "切换排序方向"
+  "sortToggle": "切换排序方向",
+  "creators_one": "{{count}} 位制作人",
+  "creators_other": "{{count}} 位制作人"
 }

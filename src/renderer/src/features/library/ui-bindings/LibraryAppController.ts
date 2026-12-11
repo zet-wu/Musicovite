@@ -3,8 +3,9 @@ import {t} from '@/shared/i18n';
 import {cacheManager} from "@/shared/cache";
 import {localCoverManager} from "@/features/mediaAssets/service/LocalCoverManager";
 import type {MusicBoxAPIEvents} from "@api/types/events";
-import type {Track} from "@api/types/track";
+import type {Track, VocalTypeOverride} from "@api/types/library";
 import {libraryDataService} from "../service/LibraryDataService";
+import {libraryFilterService} from "../service/LibraryFilterService";
 import {libraryService} from "../service/LibraryService";
 
 interface LibraryConfirmOptions {
@@ -196,7 +197,7 @@ export class LibraryAppController {
         }
 
         try {
-            const results = await libraryDataService.searchLibrary(normalizedQuery);
+            const results = await libraryDataService.searchLibrary(normalizedQuery, libraryFilterService.getSearchFields());
             if (generation !== this.searchGeneration || normalizedQuery !== this.activeSearchQuery) return;
             this.app.filteredLibrary = results;
             this.ui.applySystemCollectionSearchResults(results);
@@ -205,6 +206,20 @@ export class LibraryAppController {
                 console.error('❌ 搜索音乐库失败:', error);
                 this.app.showError(t('messages:searchFailedPleaseTryAgain'));
             }
+        }
+    }
+
+    async handleSearchScopeChanged(): Promise<void> {
+        if (this.activeSearchQuery) {
+            await this.handleSearchQuery(this.activeSearchQuery);
+        }
+    }
+
+    async handleLibraryFilterChanged(): Promise<void> {
+        // 非歌曲列表页触发筛选时，自动跳转到“全部歌曲”并应用筛选（若当前处于已注册作用域的详情页则原地筛选）
+        const inScopedTrackDetail = libraryFilterService.getScopeTracks() !== null;
+        if (libraryFilterService.hasActiveFilters() && !this.isTrackCollectionView() && !inScopedTrackDetail) {
+            await this.app.handleViewChange('library', {preserveSearch: true});
         }
     }
 
@@ -355,66 +370,111 @@ export class LibraryAppController {
         }
 
         try {
-            const libraryTrack = app.library.find(t => t.filePath === track.filePath);
-            if (libraryTrack) {
-                Object.assign(libraryTrack, {
-                    title: updatedData.title,
-                    artist: updatedData.artist,
-                    album: updatedData.album,
-                    year: updatedData.year,
-                    genre: updatedData.genre,
-                    cover: updatedData.cover
-                });
-            }
-
-            const filteredTrack = app.filteredLibrary.find(t => t.filePath === track.filePath);
-            if (filteredTrack) {
-                Object.assign(filteredTrack, {
-                    title: updatedData.title,
-                    artist: updatedData.artist,
-                    album: updatedData.album,
-                    year: updatedData.year,
-                    genre: updatedData.genre,
-                    cover: updatedData.cover
-                });
-            }
-
-            await this.updatePlaybackPlaylistTrack(track.filePath, {
+            const patch: Partial<Track> = {
                 title: updatedData.title,
                 artist: updatedData.artist,
                 album: updatedData.album,
                 year: updatedData.year,
                 genre: updatedData.genre,
-                cover: updatedData.cover
-            });
+                cover: updatedData.cover as string | null | undefined,
+                ...(updatedData.fileId !== undefined ? {fileId: updatedData.fileId} : {}),
+                ...(updatedData.artists !== undefined ? {artists: updatedData.artists} : {}),
+                ...(updatedData.credits !== undefined ? {credits: updatedData.credits} : {}),
+                ...(updatedData.language !== undefined ? {language: updatedData.language} : {}),
+                ...(updatedData.vocalType !== undefined ? {vocalType: updatedData.vocalType} : {}),
+                ...(updatedData.vocalTypeSource !== undefined ? {vocalTypeSource: updatedData.vocalTypeSource} : {}),
+                ...(updatedData.vocalTypeTag !== undefined ? {vocalTypeTag: updatedData.vocalTypeTag} : {}),
+                ...(updatedData.vocalTypeOverride !== undefined ? {vocalTypeOverride: updatedData.vocalTypeOverride} : {})
+            };
+
+            const libraryTrack = app.library.find(t => t.filePath === track.filePath);
+            if (libraryTrack) {
+                Object.assign(libraryTrack, patch);
+            }
+
+            const filteredTrack = app.filteredLibrary.find(t => t.filePath === track.filePath);
+            if (filteredTrack) {
+                Object.assign(filteredTrack, patch);
+            }
+
+            await this.updatePlaybackPlaylistTrack(track.filePath, patch);
 
             const currentTrack = this.integrations.getCurrentPlaybackTrack();
             if (currentTrack && currentTrack.filePath === track.filePath) {
-                Object.assign(currentTrack, {
-                    title: updatedData.title,
-                    artist: updatedData.artist,
-                    album: updatedData.album,
-                    year: updatedData.year,
-                    genre: updatedData.genre,
-                    cover: updatedData.cover
-                });
+                Object.assign(currentTrack, patch);
                 await this.ui.updatePlayerTrackInfo(currentTrack);
             }
 
             this.applySearchToActiveCollection();
 
             if (this.ui.isPlaylistDetailVisible()) {
-                this.ui.updatePlaylistDetailTrack(track.filePath, {
-                    title: updatedData.title,
-                    artist: updatedData.artist,
-                    album: updatedData.album,
-                    year: updatedData.year,
-                    genre: updatedData.genre
-                });
+                this.ui.updatePlaylistDetailTrack(track.filePath, patch);
             }
+            libraryService.emitLibraryUpdated(app.library);
             app.showInfo(t('dynamic:trackInformationUpdated', {title: updatedData.title}));
         } catch (error) {
             console.error('❌ 更新歌曲信息失败:', error);
+            app.showError(t('messages:couldNotUpdateTrackInformationPleaseTryAgain'));
+        }
+    }
+
+    async handleSetVocalTypeOverrides(tracks: Track[], override: VocalTypeOverride | null): Promise<void> {
+        const app = this.app;
+        const filePaths = tracks.map(item => item?.filePath).filter((fp): fp is string => Boolean(fp));
+        if (filePaths.length === 0) return;
+
+        try {
+            const result = await libraryDataService.setVocalTypeOverrides(filePaths, override);
+            if (!result.success) {
+                app.showError(result.error || t('messages:couldNotUpdateTrackInformationPleaseTryAgain'));
+                return;
+            }
+
+            const updatedByPath = new Map<string, Track>();
+            for (const updated of result.updatedTracks || []) {
+                if (updated?.filePath) {
+                    updatedByPath.set(updated.filePath, updated);
+                }
+            }
+
+            const applyOverridePatch = (target: Track): void => {
+                const updated = updatedByPath.get(target.filePath);
+                if (updated) {
+                    Object.assign(target, {
+                        vocalType: updated.vocalType,
+                        vocalTypeSource: updated.vocalTypeSource,
+                        vocalTypeOverride: updated.vocalTypeOverride
+                    });
+                } else if (override) {
+                    Object.assign(target, {
+                        vocalType: override,
+                        vocalTypeSource: 'manual',
+                        vocalTypeOverride: override
+                    });
+                } else {
+                    target.vocalTypeOverride = null;
+                }
+            };
+
+            const pathSet = new Set(filePaths);
+            for (const item of app.library) {
+                if (pathSet.has(item.filePath)) applyOverridePatch(item);
+            }
+            for (const item of app.filteredLibrary) {
+                if (pathSet.has(item.filePath)) applyOverridePatch(item);
+            }
+
+            this.applySearchToActiveCollection();
+            libraryService.emitLibraryUpdated(app.library);
+
+            const statusLabel = override === 'vocal'
+                ? t('app:vocalTypeVocal')
+                : override === 'instrumental'
+                    ? t('app:vocalTypeInstrumental')
+                    : t('app:restoreAutoVocalType');
+            app.showInfo(t('dynamic:vocalTypeUpdated', {count: filePaths.length, status: statusLabel}));
+        } catch (error) {
+            console.error('❌ 更新人声/纯音乐覆写失败:', error);
             app.showError(t('messages:couldNotUpdateTrackInformationPleaseTryAgain'));
         }
     }
@@ -447,7 +507,7 @@ export class LibraryAppController {
 
         const query = this.activeSearchQuery;
         const generation = ++this.searchGeneration;
-        const results = await libraryDataService.searchLibrary(query);
+        const results = await libraryDataService.searchLibrary(query, libraryFilterService.getSearchFields());
         if (generation === this.searchGeneration && query === this.activeSearchQuery) {
             this.app.filteredLibrary = results;
         }

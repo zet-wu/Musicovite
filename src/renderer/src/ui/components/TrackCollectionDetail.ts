@@ -3,6 +3,7 @@ import {bindLocalizedText, htmlT, t, th} from '@/shared/i18n';
 import type {Track} from "@api/types/library";
 import type {Unsubscribe} from "@api/types/common";
 import {favoriteService} from "@/features/library/service/FavoriteService";
+import {libraryFilterService} from "@/features/library/service/LibraryFilterService";
 import {libraryPageDataService} from "@/features/library/service/LibraryPageDataService";
 import {CoverLoadQueue} from "@/features/mediaAssets/service/CoverLoadQueue";
 import {coverLookupService} from "@/features/mediaAssets/service/CoverLookupService";
@@ -68,7 +69,12 @@ interface TrackCollectionDetailOptions {
  * 为艺术家、专辑等只读歌曲集合提供统一的歌单式详情交互。
  */
 export class TrackCollectionDetail {
+    private static nextScopeOwnerSeq = 0;
+    private readonly filterScopeOwnerId = `track-collection-detail:${++TrackCollectionDetail.nextScopeOwnerSeq}`;
     private model: TrackCollectionDetailModel | null = null;
+    private filteredTracks: Track[] = [];
+    private searchQuery = '';
+    private readonly libraryFilterUnsubscribe: Unsubscribe;
     private rows: TrackCollectionRow[] = [];
     private readonly selectedTracks = new Set<number>();
     private lastSelectedIndex = -1;
@@ -110,6 +116,32 @@ export class TrackCollectionDetail {
                     this.render(true);
                 }
             });
+        this.libraryFilterUnsubscribe = libraryFilterService.onFilterChanged(() => {
+            if (this.model) {
+                this.recomputeFilteredTracks();
+                this.clearSelection();
+                this.render(true);
+            }
+        });
+    }
+
+    setSearchQuery(query: string): void {
+        this.searchQuery = query.trim();
+        if (this.model) {
+            this.recomputeFilteredTracks();
+            this.clearSelection();
+            this.render(true);
+        }
+    }
+
+    private recomputeFilteredTracks(): void {
+        if (!this.model) {
+            this.filteredTracks = [];
+            this.rows = [];
+            return;
+        }
+        this.filteredTracks = libraryFilterService.filterTracks(this.model.tracks, this.searchQuery);
+        this.rows = this.buildRows(this.filteredTracks);
     }
 
     show(model: TrackCollectionDetailModel): void {
@@ -119,13 +151,15 @@ export class TrackCollectionDetail {
             && this.container.firstElementChild
         );
         this.model = model;
-        this.rows = this.buildRows(model.tracks);
+        libraryFilterService.setScopeTracks(this.filterScopeOwnerId, model.tracks);
+        this.recomputeFilteredTracks();
         this.clearSelection();
         this.render(preserveScroll);
     }
 
     hide(): void {
         this.viewGeneration++;
+        libraryFilterService.clearScopeTracks(this.filterScopeOwnerId);
         this.coverLoadQueue.beginBatch();
         this.surface.destroy();
         this.model = null;
@@ -138,6 +172,7 @@ export class TrackCollectionDetail {
         this.hide();
         this.coverPreferenceUnsubscribe();
         this.networkPreferenceUnsubscribe();
+        this.libraryFilterUnsubscribe();
         this.coverLoadQueue.destroy();
     }
 
@@ -153,8 +188,8 @@ export class TrackCollectionDetail {
             : null;
         this.coverLoadQueue.beginBatch();
         this.surface.destroy();
-        const totalDuration = this.model.tracks.reduce((sum, track) => sum + (track.duration || 0), 0);
-        const trackCount = this.model.tracks.length;
+        const totalDuration = this.filteredTracks.reduce((sum, track) => sum + (track.duration || 0), 0);
+        const trackCount = this.filteredTracks.length;
         this.container.innerHTML = `
             <div class="page-content playlist-page readonly-track-collection">
                 <div class="collection-detail-nav">
@@ -255,6 +290,14 @@ export class TrackCollectionDetail {
         if (!this.model || this.model.tracks.length === 0) {
             return `<div class="playlist-empty-state"><h3 class="empty-title" data-i18n="messages:noPlayableTracks">${th('messages:noPlayableTracks')}</h3></div>`;
         }
+        if (this.filteredTracks.length === 0) {
+            return `
+                <div class="playlist-empty-state">
+                    <h3 class="empty-title" data-i18n="messages:noMatchingFilterTracks">${th('messages:noMatchingFilterTracks')}</h3>
+                    ${libraryFilterService.hasActiveFilters() ? `<button type="button" class="control-btn collection-reset-filter" data-i18n="messages:clearFilters">${th('messages:clearFilters')}</button>` : ''}
+                </div>
+            `;
+        }
 
         return `
             <div class="modern-tracks-table ${this.showCovers ? 'with-covers' : ''}">
@@ -276,14 +319,17 @@ export class TrackCollectionDetail {
             this.callbacks.onBack();
         });
         this.container.querySelector('.collection-play-all')?.addEventListener('click', () => {
-            if (this.model) {
-                this.callbacks.onPlayAll(this.model.tracks);
+            if (this.filteredTracks.length > 0) {
+                this.callbacks.onPlayAll(this.filteredTracks);
             }
         });
         this.container.querySelector('.collection-append-all')?.addEventListener('click', () => {
-            if (this.model) {
-                this.callbacks.onAppendAll(this.model.tracks);
+            if (this.filteredTracks.length > 0) {
+                this.callbacks.onAppendAll(this.filteredTracks);
             }
+        });
+        this.container.querySelector('.collection-reset-filter')?.addEventListener('click', () => {
+            libraryFilterService.clearFilters();
         });
         this.container.querySelector('.collection-select-all')?.addEventListener('click', () => {
             this.toggleSelectAll();
@@ -304,7 +350,7 @@ export class TrackCollectionDetail {
     }
 
     private mountSurface(): void {
-        if (!this.model?.tracks.length) {
+        if (!this.filteredTracks.length) {
             return;
         }
 
@@ -359,7 +405,7 @@ export class TrackCollectionDetail {
     private async handleTrackClick(event: MouseEvent): Promise<void> {
         const row = (event.target as Element | null)?.closest<HTMLElement>('.track-row') ?? null;
         const index = this.getRowIndex(row);
-        const track = index === null ? null : this.model?.tracks[index];
+        const track = index === null ? null : this.filteredTracks[index];
         if (!track || index === null) {
             return;
         }
@@ -387,16 +433,16 @@ export class TrackCollectionDetail {
         }
         const row = (event.target as Element | null)?.closest<HTMLElement>('.track-row') ?? null;
         const index = this.getRowIndex(row);
-        const track = index === null ? null : this.model?.tracks[index];
+        const track = index === null ? null : this.filteredTracks[index];
         if (track && index !== null && this.model) {
-            this.callbacks.onTrackPlayed(track, index, this.model.tracks);
+            this.callbacks.onTrackPlayed(track, index, this.filteredTracks);
         }
     }
 
     private handleTrackContextMenu(event: MouseEvent): void {
         const row = (event.target as Element | null)?.closest<HTMLElement>('.track-row') ?? null;
         const index = this.getRowIndex(row);
-        const track = index === null ? null : this.model?.tracks[index];
+        const track = index === null ? null : this.filteredTracks[index];
         if (!track || index === null || !this.model) {
             return;
         }
@@ -410,7 +456,7 @@ export class TrackCollectionDetail {
         }
         const selectedItems = Array.from(this.selectedTracks)
             .sort((a, b) => a - b)
-            .map(selectedIndex => this.model!.tracks[selectedIndex])
+            .map(selectedIndex => this.filteredTracks[selectedIndex])
             .filter(Boolean);
         this.callbacks.onTrackRightClick(
             track,
@@ -442,11 +488,11 @@ export class TrackCollectionDetail {
         if (!this.model) {
             return;
         }
-        if (this.selectedTracks.size === this.model.tracks.length) {
+        if (this.selectedTracks.size === this.filteredTracks.length) {
             this.clearSelection();
         } else {
             this.selectedTracks.clear();
-            this.model.tracks.forEach((_, index) => this.selectedTracks.add(index));
+            this.filteredTracks.forEach((_, index) => this.selectedTracks.add(index));
         }
         this.updateSelectionUI();
     }
@@ -467,7 +513,7 @@ export class TrackCollectionDetail {
         }
         const selectAllLabel = this.container.querySelector<HTMLElement>('.collection-select-all span');
         if (selectAllLabel && this.model) {
-            bindLocalizedText(selectAllLabel, () => this.selectedTracks.size === this.model?.tracks.length ? t('messages:deselectAll') : t('messages:selectAll'), 'textContent');
+            bindLocalizedText(selectAllLabel, () => this.filteredTracks.length > 0 && this.selectedTracks.size === this.filteredTracks.length ? t('messages:deselectAll') : t('messages:selectAll'), 'textContent');
         }
     }
 
@@ -508,7 +554,7 @@ export class TrackCollectionDetail {
                 signal.aborted
                 || generation !== this.viewGeneration
                 || !this.model
-                || this.model.tracks[index] !== track
+                || this.filteredTracks[index] !== track
                 || !result.success
                 || !result.imageUrl
             ) {

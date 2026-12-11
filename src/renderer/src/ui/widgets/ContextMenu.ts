@@ -78,11 +78,13 @@ class ContextMenu extends Component {
         const collectionActionsOnly = options.collectionActionsOnly === true;
         const hasCollectionTracks = this.selectedTrackItems.length > 0;
         const isPlaylistCollection = Boolean(this.currentPlaylist);
+
         this.playItem.style.display = isMulti || collectionActionsOnly ? 'none' : '';
         this.playNextItem.style.display = collectionActionsOnly && !hasCollectionTracks ? 'none' : '';
         this.addToPlaylistItem.style.display = collectionActionsOnly && !hasCollectionTracks ? 'none' : '';
         this.addToCustomPlaylistItem.style.display = collectionActionsOnly && !hasCollectionTracks ? 'none' : '';
         this.selectLyricsItem.style.display = isMulti || collectionActionsOnly || !track ? 'none' : '';
+
         this.editInfoItem.style.display = isPlaylistCollection || (!isMulti && !collectionActionsOnly) ? '' : 'none';
         this.deleteItem.style.display = isPlaylistCollection || (!isMulti && !collectionActionsOnly) ? '' : 'none';
         this.batchDeleteItem.style.display = isMulti && !collectionActionsOnly ? '' : 'none';
@@ -151,7 +153,8 @@ class ContextMenu extends Component {
         this.deleteItem = this.element.querySelector('#context-delete') as HTMLElement;
         this.batchDeleteItem = this.element.querySelector('#context-batch-delete') as HTMLElement;
         this.batchDeleteLabel = this.element.querySelector('#context-batch-delete-label') as HTMLElement;
-        this.detailsDivider = this.element.querySelector('.context-menu-divider') as HTMLElement;
+        const dividers = this.element.querySelectorAll('.context-menu-divider');
+        this.detailsDivider = (dividers[dividers.length - 1] || this.element.querySelector('.context-menu-divider')) as HTMLElement;
         this.editInfoLabel = this.editInfoItem.querySelector('span') as HTMLElement;
         this.deleteLabel = this.deleteItem.querySelector('span') as HTMLElement;
     }

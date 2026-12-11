@@ -1,0 +1,641 @@
+// Material Design 3 — Integrated Search Bar, Popovers, Creators Page & Tag Chip Editor
+
+// 1. Integrated M3 Search Bar (Navbar)
+.search-bar-wrapper.m3-search-bar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 40px;
+  width: 100%;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--color-secondary-bg);
+  border: 1px solid transparent;
+  transition: background-color 180ms cubic-bezier(0.2, 0, 0, 1),
+    border-color 180ms cubic-bezier(0.2, 0, 0, 1),
+    box-shadow 180ms cubic-bezier(0.2, 0, 0, 1);
+
+  &:hover {
+    background: var(--color-hover);
+  }
+
+  &:focus-within {
+    background: var(--color-body-bg);
+    border-color: rgba(var(--color-primary-rgb), 0.45);
+    box-shadow: 0 0 0 2px rgba(var(--color-primary-rgb), 0.18);
+  }
+
+  .search-popover-anchor {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    flex-shrink: 0;
+  }
+
+  .search-container {
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    display: flex;
+    align-items: center;
+  }
+
+  .search-input {
+    width: 100%;
+    height: 100%;
+    padding: 0 8px;
+    border: none;
+    border-radius: 0;
+    background: transparent;
+    color: var(--color-text);
+    font-size: var(--font-size-sm);
+    box-shadow: none;
+
+    &:focus {
+      background: transparent;
+      box-shadow: none;
+      outline: none;
+    }
+  }
+}
+
+.navbar-tool-btn.m3-search-action-btn {
+  position: relative;
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  color: var(--color-text-secondary);
+  border: none;
+  cursor: pointer;
+  transition: background-color 160ms cubic-bezier(0.2, 0, 0, 1),
+    color 160ms cubic-bezier(0.2, 0, 0, 1);
+
+  &:hover {
+    background: rgba(var(--color-primary-rgb), 0.08);
+    color: var(--color-text);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 1px;
+  }
+
+  &.active,
+  &[aria-expanded='true'] {
+    background: rgba(var(--color-primary-rgb), 0.14);
+    color: var(--color-primary);
+  }
+
+  .icon {
+    width: 18px;
+    height: 18px;
+    fill: currentColor;
+  }
+
+  .tool-badge {
+    position: absolute;
+    top: -1px;
+    right: -1px;
+    min-width: 15px;
+    height: 15px;
+    padding: 0 4px;
+    border-radius: 999px;
+    background: var(--color-primary);
+    color: #fff;
+    font-size: 10px;
+    font-weight: 600;
+    line-height: 15px;
+    text-align: center;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.24);
+    pointer-events: none;
+  }
+}
+
+// 2. Unified M3 Popover / Menu Surface
+@keyframes m3PopoverEnter {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.m3-popover {
+  position: absolute;
+  top: calc(100% + 10px);
+  z-index: 1200;
+  border-radius: 14px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12), 0 2px 6px rgba(0, 0, 0, 0.06);
+  color: var(--color-text);
+  animation: m3PopoverEnter 150ms cubic-bezier(0.2, 0, 0, 1);
+  transform-origin: top center;
+
+  &[hidden] {
+    display: none;
+  }
+}
+
+[data-theme='dark'] .m3-popover {
+  background: var(--color-surface);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45), 0 2px 8px rgba(0, 0, 0, 0.28);
+}
+
+.navbar-popover.search-scope-popover {
+  left: -4px;
+  width: 224px;
+  padding: 8px 0;
+  transform-origin: top left;
+}
+
+.navbar-popover.library-filter-popover {
+  right: -4px;
+  width: 320px;
+  max-width: calc(100vw - 32px);
+  padding: 12px 16px 14px;
+  transform-origin: top right;
+}
+
+.creator-role-popover.m3-popover {
+  right: 0;
+  top: calc(100% + 8px);
+  z-index: 260;
+  width: 204px;
+  padding: 8px 0;
+  transform-origin: top right;
+}
+
+.m3-popover-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 12px 8px 16px;
+  border-bottom: 1px solid var(--color-border);
+  margin-bottom: 6px;
+}
+
+.library-filter-popover .m3-popover-header {
+  padding: 0 0 10px;
+  margin-bottom: 12px;
+}
+
+.m3-popover-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-text);
+  letter-spacing: 0.01em;
+}
+
+.m3-text-btn {
+  border: none;
+  background: transparent;
+  color: var(--color-primary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 4px 8px;
+  border-radius: 999px;
+  transition: background-color 140ms ease, opacity 140ms ease;
+
+  &:hover:not(:disabled) {
+    background: rgba(var(--color-primary-rgb), 0.1);
+  }
+
+  &:disabled {
+    opacity: 0.4;
+    cursor: default;
+  }
+}
+
+// 3. M3 Vertical Checkbox List (Search Scope & Creator Roles)
+.m3-popover-list {
+  display: flex;
+  flex-direction: column;
+  padding: 0 6px;
+  gap: 2px;
+}
+
+.m3-popover-check-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+  user-select: none;
+  font-size: 13px;
+  color: var(--color-text);
+  transition: background-color 140ms ease;
+
+  &:hover {
+    background: var(--color-hover);
+  }
+
+  .m3-checkbox-native {
+    position: absolute;
+    opacity: 0;
+    width: 1px;
+    height: 1px;
+    pointer-events: none;
+  }
+
+  .m3-checkbox-box {
+    width: 18px;
+    height: 18px;
+    flex-shrink: 0;
+    border-radius: 4px;
+    border: 2px solid var(--color-text-secondary);
+    background: transparent;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: background-color 140ms ease, border-color 140ms ease;
+
+    .m3-check-icon {
+      width: 14px;
+      height: 14px;
+      fill: #fff;
+      opacity: 0;
+      transform: scale(0.7);
+      transition: opacity 120ms ease, transform 120ms ease;
+    }
+  }
+
+  .m3-checkbox-native:checked + .m3-checkbox-box {
+    background: var(--color-primary);
+    border-color: var(--color-primary);
+
+    .m3-check-icon {
+      opacity: 1;
+      transform: scale(1);
+    }
+  }
+
+  .m3-checkbox-native:focus-visible + .m3-checkbox-box {
+    box-shadow: 0 0 0 3px rgba(var(--color-primary-rgb), 0.24);
+  }
+
+  .m3-check-label {
+    flex: 1;
+    min-width: 0;
+    line-height: 1.35;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+
+// 4. M3 Filter Sections & Filter Chips (Vocal / Language Popover)
+.m3-popover-section {
+  & + .m3-popover-section {
+    margin-top: 14px;
+    padding-top: 12px;
+    border-top: 1px solid var(--color-border);
+  }
+}
+
+.m3-popover-section-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-text-secondary);
+  margin-bottom: 8px;
+}
+
+.m3-chip-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.m3-language-chip-list {
+  max-height: 210px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.m3-filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 1px solid var(--color-border);
+  background: transparent;
+  color: var(--color-text);
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1;
+  cursor: pointer;
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+
+  &:hover {
+    background: var(--color-hover);
+  }
+
+  &.active {
+    padding-left: 8px;
+    background: rgba(var(--color-primary-rgb), 0.14);
+    border-color: transparent;
+    color: var(--color-primary);
+    font-weight: 600;
+
+    &:hover {
+      background: rgba(var(--color-primary-rgb), 0.2);
+    }
+  }
+
+  .m3-chip-check {
+    width: 15px;
+    height: 15px;
+    fill: currentColor;
+    flex-shrink: 0;
+  }
+
+  .m3-chip-count {
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--color-text-secondary);
+    opacity: 0.85;
+  }
+
+  &.active .m3-chip-count {
+    color: var(--color-primary);
+  }
+}
+
+.m3-popover-empty {
+  font-size: 12px;
+  color: var(--color-text-secondary);
+  padding: 6px 0;
+}
+
+// 5. Creators Page Toolbar Role Filter & Role Pills
+.creator-role-filter-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.creator-role-filter-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border);
+  background: var(--color-body-bg);
+  color: var(--color-text);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+
+  &:hover {
+    background: var(--color-hover);
+    border-color: rgba(var(--color-primary-rgb), 0.35);
+  }
+
+  &.active,
+  &[aria-expanded='true'] {
+    border-color: rgba(var(--color-primary-rgb), 0.45);
+    background: rgba(var(--color-primary-rgb), 0.12);
+    color: var(--color-primary);
+  }
+
+  .icon {
+    width: 16px;
+    height: 16px;
+    fill: currentColor;
+    flex-shrink: 0;
+  }
+
+  .filter-count-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 18px;
+    padding: 0 6px;
+    border-radius: 999px;
+    background: var(--color-primary);
+    color: #fff;
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1;
+  }
+}
+
+.creator-role-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.artists-browser.list-view .creator-role-badges {
+  justify-content: flex-start;
+  margin-top: 4px;
+}
+
+.creator-role-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: rgba(var(--color-primary-rgb), 0.12);
+  color: var(--color-primary);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+[data-theme='dark'] .creator-role-badge {
+  background: rgba(var(--color-primary-rgb), 0.22);
+  color: #a8b9ff;
+}
+
+// 6. Edit Track Info Dialog — Extended Metadata & Tag Chip Editor (M3)
+#edit-track-info-dialog {
+  .edit-track-info-modal {
+    max-width: 680px;
+    max-height: 88vh;
+    display: flex;
+    flex-direction: column;
+
+    .modal-body {
+      overflow-y: auto;
+      flex: 1;
+      max-height: none;
+    }
+  }
+
+  .form-select {
+    appearance: none;
+    -webkit-appearance: none;
+    padding-right: 34px;
+    cursor: pointer;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 24 24' fill='%237a7a7b'%3E%3Cpath d='M7 10l5 5 5-5z'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 10px center;
+    background-size: 18px 18px;
+  }
+}
+
+.form-section-divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 22px 0 16px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-text-secondary);
+  letter-spacing: 0.04em;
+
+  &::after {
+    content: "";
+    flex: 1;
+    height: 1px;
+    background: var(--color-border);
+  }
+}
+
+.form-grid-two-col {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 16px;
+  margin-bottom: var(--spacing-lg);
+
+  .form-group {
+    margin-bottom: 0;
+  }
+
+  @media (max-width: 600px) {
+    grid-template-columns: 1fr;
+  }
+}
+
+.form-hint {
+  margin-top: 6px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--color-text-secondary);
+}
+
+.tag-chip-editor {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-height: 42px;
+  padding: 6px 10px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border);
+  background: var(--color-secondary-bg);
+  cursor: text;
+  transition: border-color 160ms ease, background-color 160ms ease, box-shadow 160ms ease;
+
+  &:hover {
+    border-color: rgba(var(--color-primary-rgb), 0.4);
+  }
+
+  &:focus-within {
+    border-color: var(--color-primary);
+    background: var(--color-body-bg);
+    box-shadow: 0 0 0 2px rgba(var(--color-primary-rgb), 0.18);
+  }
+}
+
+.tag-chip-list {
+  display: contents;
+}
+
+.tag-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  height: 26px;
+  padding: 0 6px 0 10px;
+  border-radius: 8px;
+  background: rgba(var(--color-primary-rgb), 0.14);
+  color: var(--color-primary);
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1;
+
+  .tag-chip-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .tag-chip-remove {
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    border: none;
+    background: transparent;
+    color: inherit;
+    font-size: 14px;
+    line-height: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    opacity: 0.72;
+    transition: background-color 140ms ease, opacity 140ms ease;
+
+    &:hover {
+      background: rgba(var(--color-primary-rgb), 0.16);
+      opacity: 1;
+    }
+  }
+}
+
+[data-theme='dark'] .tag-chip {
+  background: rgba(var(--color-primary-rgb), 0.24);
+  color: #b4c3ff;
+}
+
+.tag-chip-input {
+  flex: 1;
+  min-width: 100px;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--color-text);
+  font-size: 13px;
+  padding: 3px 2px;
+
+  &::placeholder {
+    color: var(--color-text-secondary);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .m3-popover {
+    animation: none;
+  }
+}

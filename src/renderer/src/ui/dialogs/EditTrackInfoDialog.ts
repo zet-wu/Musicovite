@@ -5,11 +5,21 @@ import {t, setLocalizedText} from '@/shared/i18n';
  */
 
 import {Component} from "@ui/base/Component";
+import type {VocalTypeOverride} from "@api/types/library";
 import {
     trackMetadataEditService,
     type EditableTrackMetadata as EditableTrack,
     type MetadataUpdatePayload
 } from "@/features/library/service/TrackMetadataEditService";
+import {COMMON_LANGUAGE_CODES, getLocalizedLanguageName} from "@/shared/metadata/languageLabels";
+
+type ChipFieldKey = 'artists' | 'composer' | 'lyricist' | 'arranger' | 'mixer';
+
+interface ChipFieldElements {
+    container: HTMLElement;
+    list: HTMLElement;
+    input: HTMLInputElement;
+}
 
 interface OriginalTrackFormData {
     title: string;
@@ -17,6 +27,13 @@ interface OriginalTrackFormData {
     album: string;
     year: string;
     genre: string;
+    artists: string[];
+    composer: string[];
+    lyricist: string[];
+    arranger: string[];
+    mixer: string[];
+    language: string;
+    vocalTypeTag: VocalTypeOverride | '';
 }
 
 interface CoverObject {
@@ -29,12 +46,37 @@ type CoverData = string | CoverObject;
 
 type FieldName = 'title' | 'artist' | 'album' | 'year' | 'genre';
 
+const CHIP_FIELD_KEYS: readonly ChipFieldKey[] = ['artists', 'composer', 'lyricist', 'arranger', 'mixer'];
+const CUSTOM_LANGUAGE_VALUE = '__custom__';
+
 function getErrorMessage(error: unknown): string {
     return error instanceof Error ? error.message : String(error);
 }
 
 function getErrorStack(error: unknown): string | undefined {
     return error instanceof Error ? error.stack : undefined;
+}
+
+function normalizeStringList(values: unknown): string[] {
+    if (!Array.isArray(values)) return [];
+    const result: string[] = [];
+    const seen = new Set<string>();
+    for (const item of values) {
+        const trimmed = String(item || '').trim();
+        if (trimmed && !seen.has(trimmed)) {
+            seen.add(trimmed);
+            result.push(trimmed);
+        }
+    }
+    return result;
+}
+
+function areStringArraysEqual(a: string[], b: string[]): boolean {
+    if (a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) {
+        if (a[i] !== b[i]) return false;
+    }
+    return true;
 }
 
 class EditTrackInfoDialog extends Component {
@@ -44,6 +86,8 @@ class EditTrackInfoDialog extends Component {
     private originalData: OriginalTrackFormData | null;
     private coverObjectUrls: Set<string>;
     private listenersSetup: boolean;
+    private chipValues: Record<ChipFieldKey, string[]>;
+    private chipElements!: Record<ChipFieldKey, ChipFieldElements>;
     private dialog!: HTMLElement;
     private closeBtn!: HTMLElement;
     private cancelBtn!: HTMLElement;
@@ -56,6 +100,9 @@ class EditTrackInfoDialog extends Component {
     private albumInput!: HTMLInputElement;
     private yearInput!: HTMLInputElement;
     private genreInput!: HTMLInputElement;
+    private languageSelect!: HTMLSelectElement;
+    private languageCustomInput!: HTMLInputElement;
+    private vocalTagSelect!: HTMLSelectElement;
     private titleError!: HTMLElement;
     private artistError!: HTMLElement;
     private albumError!: HTMLElement;
@@ -68,6 +115,13 @@ class EditTrackInfoDialog extends Component {
         this.originalData = null;
         this.coverObjectUrls = new Set(); // 用于跟踪创建的Object URLs
         this.listenersSetup = false; // 事件监听器是否已设置
+        this.chipValues = {
+            artists: [],
+            composer: [],
+            lyricist: [],
+            arranger: [],
+            mixer: []
+        };
     }
 
     async show(track: EditableTrack | null): Promise<void> {
@@ -88,16 +142,13 @@ class EditTrackInfoDialog extends Component {
         // 清理之前的Object URLs
         this.cleanupCoverUrls();
 
-        // 保存原始数据用于比较
-        this.originalData = {
-            title: track.title || '',
-            artist: track.artist || '',
-            album: track.album || '',
-            year: String(track.year || ''),
-            genre: track.genre || ''
-        };
+        // 填充语言下拉选项（随当前界面语言本地化）
+        this.renderLanguageOptions();
 
-        // 填充表单数据（先显示基本信息）
+        // 保存原始数据用于比较
+        this.originalData = this.buildOriginalDataFromTrack(track);
+
+        // 填充表单数据（先显示基本信息与缓存的扩展元数据）
         this.populateForm();
 
         // 显示对话框
@@ -109,6 +160,28 @@ class EditTrackInfoDialog extends Component {
             this.titleInput.select();
         }, 100);
 
+        // 异步从文件拉取最新元数据（确保扩展多值标签与本地覆写为最新状态）
+        if (track.filePath) {
+            const targetFilePath = track.filePath;
+            void trackMetadataEditService.loadFreshTrackMetadata(targetFilePath).then((fresh) => {
+                if (!fresh || !this.isVisible || this.currentTrack?.filePath !== targetFilePath) {
+                    return;
+                }
+                // 如果用户已经开始修改表单，则不覆盖用户输入
+                if (this.hasChanges()) {
+                    return;
+                }
+                if (!this.currentTrack) return;
+                this.currentTrack = {
+                    ...this.currentTrack,
+                    ...fresh,
+                    cover: this.currentTrack.cover || fresh.cover
+                };
+                this.originalData = this.buildOriginalDataFromTrack(this.currentTrack);
+                this.populateForm();
+            });
+        }
+
         // 异步加载封面（如果需要）
         if (!track.cover && track.filePath) {
             this.loadCoverFromAPI(track).then(success => {
@@ -119,6 +192,26 @@ class EditTrackInfoDialog extends Component {
                 console.error('❌ EditTrackInfoDialog: 异步加载封面失败', error);
             });
         }
+    }
+
+    private buildOriginalDataFromTrack(track: EditableTrack): OriginalTrackFormData {
+        const credits = track.credits || {};
+        return {
+            title: track.title || '',
+            artist: track.artist || '',
+            album: track.album || '',
+            year: String(track.year || ''),
+            genre: track.genre || '',
+            artists: normalizeStringList(track.artists),
+            composer: normalizeStringList(credits.composer),
+            lyricist: normalizeStringList(credits.lyricist),
+            arranger: normalizeStringList(credits.arranger),
+            mixer: normalizeStringList(credits.mixer),
+            language: String(track.language || '').trim().toLowerCase(),
+            vocalTypeTag: track.vocalTypeTag === 'vocal' || track.vocalTypeTag === 'instrumental'
+                ? track.vocalTypeTag
+                : ''
+        };
     }
 
     hide(): void {
@@ -154,6 +247,39 @@ class EditTrackInfoDialog extends Component {
         this.yearInput = document.getElementById('edit-track-year') as HTMLInputElement;
         this.genreInput = document.getElementById('edit-track-genre') as HTMLInputElement;
 
+        // 扩展元数据元素
+        this.chipElements = {
+            artists: {
+                container: document.getElementById('edit-track-artists-editor') as HTMLElement,
+                list: document.getElementById('edit-track-artists-list') as HTMLElement,
+                input: document.getElementById('edit-track-artists-input') as HTMLInputElement
+            },
+            composer: {
+                container: document.getElementById('edit-track-composer-editor') as HTMLElement,
+                list: document.getElementById('edit-track-composer-list') as HTMLElement,
+                input: document.getElementById('edit-track-composer-input') as HTMLInputElement
+            },
+            lyricist: {
+                container: document.getElementById('edit-track-lyricist-editor') as HTMLElement,
+                list: document.getElementById('edit-track-lyricist-list') as HTMLElement,
+                input: document.getElementById('edit-track-lyricist-input') as HTMLInputElement
+            },
+            arranger: {
+                container: document.getElementById('edit-track-arranger-editor') as HTMLElement,
+                list: document.getElementById('edit-track-arranger-list') as HTMLElement,
+                input: document.getElementById('edit-track-arranger-input') as HTMLInputElement
+            },
+            mixer: {
+                container: document.getElementById('edit-track-mixer-editor') as HTMLElement,
+                list: document.getElementById('edit-track-mixer-list') as HTMLElement,
+                input: document.getElementById('edit-track-mixer-input') as HTMLInputElement
+            }
+        };
+
+        this.languageSelect = document.getElementById('edit-track-language-select') as HTMLSelectElement;
+        this.languageCustomInput = document.getElementById('edit-track-language-custom') as HTMLInputElement;
+        this.vocalTagSelect = document.getElementById('edit-track-vocal-tag') as HTMLSelectElement;
+
         // 错误提示元素
         this.titleError = document.getElementById('edit-track-title-error') as HTMLElement;
         this.artistError = document.getElementById('edit-track-artist-error') as HTMLElement;
@@ -176,6 +302,33 @@ class EditTrackInfoDialog extends Component {
         this.addEventListenerManaged(this.titleInput, 'input', () => this.validateForm());
         this.addEventListenerManaged(this.artistInput, 'input', () => this.validateForm());
         this.addEventListenerManaged(this.albumInput, 'input', () => this.validateForm());
+        this.addEventListenerManaged(this.yearInput, 'input', () => this.validateForm());
+        this.addEventListenerManaged(this.genreInput, 'input', () => this.validateForm());
+
+        // 多值标签芯片编辑器事件
+        for (const field of CHIP_FIELD_KEYS) {
+            this.setupChipEditorListeners(field);
+        }
+
+        // 语言与人声/纯音乐控件事件
+        if (this.languageSelect) {
+            this.addEventListenerManaged(this.languageSelect, 'change', () => {
+                const isCustom = this.languageSelect.value === CUSTOM_LANGUAGE_VALUE;
+                if (this.languageCustomInput) {
+                    this.languageCustomInput.style.display = isCustom ? 'block' : 'none';
+                    if (isCustom) {
+                        this.languageCustomInput.focus();
+                    }
+                }
+                this.validateForm();
+            });
+        }
+        if (this.languageCustomInput) {
+            this.addEventListenerManaged(this.languageCustomInput, 'input', () => this.validateForm());
+        }
+        if (this.vocalTagSelect) {
+            this.addEventListenerManaged(this.vocalTagSelect, 'change', () => this.validateForm());
+        }
 
         // 点击遮罩关闭
         this.addEventListenerManaged(this.dialog, 'click', (e: Event) => {
@@ -191,6 +344,156 @@ class EditTrackInfoDialog extends Component {
                 this.hide();
             }
         });
+    }
+
+    private setupChipEditorListeners(field: ChipFieldKey): void {
+        const els = this.chipElements[field];
+        if (!els?.container || !els.input || !els.list) return;
+
+        this.addEventListenerManaged(els.container, 'click', (e: Event) => {
+            const target = e.target as HTMLElement | null;
+            const removeBtn = target?.closest('.tag-chip-remove') as HTMLElement | null;
+            if (removeBtn) {
+                const index = Number(removeBtn.dataset.index);
+                if (!Number.isNaN(index) && index >= 0 && index < this.chipValues[field].length) {
+                    this.chipValues[field].splice(index, 1);
+                    this.renderChips(field);
+                    this.validateForm();
+                }
+                return;
+            }
+            els.input.focus();
+        });
+
+        this.addEventListenerManaged(els.input, 'keydown', (e: Event) => {
+            const event = e as KeyboardEvent;
+            if (event.key === 'Enter' || event.key === ',' || event.key === ';' || event.key === '、') {
+                event.preventDefault();
+                this.commitChipInput(field);
+            } else if (event.key === 'Backspace' && !els.input.value && this.chipValues[field].length > 0) {
+                this.chipValues[field].pop();
+                this.renderChips(field);
+                this.validateForm();
+            }
+        });
+
+        this.addEventListenerManaged(els.input, 'blur', () => {
+            if (els.input.value.trim()) {
+                this.commitChipInput(field);
+            }
+        });
+    }
+
+    private commitChipInput(field: ChipFieldKey): void {
+        const els = this.chipElements[field];
+        if (!els?.input) return;
+        const raw = els.input.value.trim();
+        if (!raw) return;
+
+        const parts = raw
+            .split(/[,;、，；]+/)
+            .map(item => item.trim())
+            .filter(Boolean);
+
+        let changed = false;
+        for (const part of parts) {
+            if (!this.chipValues[field].includes(part)) {
+                this.chipValues[field].push(part);
+                changed = true;
+            }
+        }
+        els.input.value = '';
+        if (changed) {
+            this.renderChips(field);
+            this.validateForm();
+        }
+    }
+
+    private renderChips(field: ChipFieldKey): void {
+        const els = this.chipElements[field];
+        if (!els?.list) return;
+
+        els.list.innerHTML = '';
+        this.chipValues[field].forEach((value, index) => {
+            const chip = document.createElement('span');
+            chip.className = 'tag-chip';
+
+            const label = document.createElement('span');
+            label.className = 'tag-chip-text';
+            label.textContent = value;
+
+            const removeBtn = document.createElement('button');
+            removeBtn.type = 'button';
+            removeBtn.className = 'tag-chip-remove';
+            removeBtn.dataset.index = String(index);
+            removeBtn.setAttribute('aria-label', value);
+            removeBtn.textContent = '×';
+
+            chip.appendChild(label);
+            chip.appendChild(removeBtn);
+            els.list.appendChild(chip);
+        });
+    }
+
+    private renderLanguageOptions(): void {
+        if (!this.languageSelect) return;
+        const currentValue = this.languageSelect.value;
+        this.languageSelect.innerHTML = '';
+
+        const unsetOpt = document.createElement('option');
+        unsetOpt.value = '';
+        unsetOpt.textContent = t('app:vocalTagUnset');
+        this.languageSelect.appendChild(unsetOpt);
+
+        for (const code of COMMON_LANGUAGE_CODES) {
+            const opt = document.createElement('option');
+            opt.value = code;
+            opt.textContent = getLocalizedLanguageName(code);
+            this.languageSelect.appendChild(opt);
+        }
+
+        const customOpt = document.createElement('option');
+        customOpt.value = CUSTOM_LANGUAGE_VALUE;
+        customOpt.textContent = t('app:languageOtherCustom');
+        this.languageSelect.appendChild(customOpt);
+
+        if (currentValue) {
+            this.languageSelect.value = currentValue;
+        }
+    }
+
+    private getSelectedLanguage(): string {
+        if (!this.languageSelect) return '';
+        if (this.languageSelect.value === CUSTOM_LANGUAGE_VALUE) {
+            return (this.languageCustomInput?.value || '').trim().toLowerCase();
+        }
+        return this.languageSelect.value.trim().toLowerCase();
+    }
+
+    private setSelectedLanguage(code: string): void {
+        if (!this.languageSelect) return;
+        const normalized = String(code || '').trim().toLowerCase();
+        if (!normalized) {
+            this.languageSelect.value = '';
+            if (this.languageCustomInput) {
+                this.languageCustomInput.value = '';
+                this.languageCustomInput.style.display = 'none';
+            }
+            return;
+        }
+        if (COMMON_LANGUAGE_CODES.includes(normalized)) {
+            this.languageSelect.value = normalized;
+            if (this.languageCustomInput) {
+                this.languageCustomInput.value = '';
+                this.languageCustomInput.style.display = 'none';
+            }
+        } else {
+            this.languageSelect.value = CUSTOM_LANGUAGE_VALUE;
+            if (this.languageCustomInput) {
+                this.languageCustomInput.value = normalized;
+                this.languageCustomInput.style.display = 'block';
+            }
+        }
     }
 
     // 清理创建的Object URLs
@@ -235,6 +538,29 @@ class EditTrackInfoDialog extends Component {
         this.yearInput.value = String(this.currentTrack.year || '');
         this.genreInput.value = this.currentTrack.genre || '';
 
+        // 填充多值芯片字段
+        const credits = this.currentTrack.credits || {};
+        this.chipValues.artists = normalizeStringList(this.currentTrack.artists);
+        this.chipValues.composer = normalizeStringList(credits.composer);
+        this.chipValues.lyricist = normalizeStringList(credits.lyricist);
+        this.chipValues.arranger = normalizeStringList(credits.arranger);
+        this.chipValues.mixer = normalizeStringList(credits.mixer);
+        for (const field of CHIP_FIELD_KEYS) {
+            if (this.chipElements[field]?.input) {
+                this.chipElements[field].input.value = '';
+            }
+            this.renderChips(field);
+        }
+
+        // 填充语言与人声/纯音乐分类
+        this.setSelectedLanguage(this.currentTrack.language || '');
+        if (this.vocalTagSelect) {
+            this.vocalTagSelect.value =
+                this.currentTrack.vocalTypeTag === 'vocal' || this.currentTrack.vocalTypeTag === 'instrumental'
+                    ? this.currentTrack.vocalTypeTag
+                    : '';
+        }
+
         // 设置封面（支持异步加载的封面数据）
         this.updateCoverPreview();
 
@@ -250,11 +576,7 @@ class EditTrackInfoDialog extends Component {
 
     updateCoverPreview(): void {
         try {
-            console.log('🔄 EditTrackInfoDialog: 更新封面预览');
-
             if (this.selectedCoverFile) {
-                // 如果选择了新封面，显示新封面
-                console.log('🖼️ EditTrackInfoDialog: 使用新选择的封面文件');
                 const reader = new FileReader();
                 reader.onload = (e: ProgressEvent<FileReader>) => {
                     const dataUrl = e.target?.result;
@@ -263,38 +585,20 @@ class EditTrackInfoDialog extends Component {
                         this.showError(t('messages:couldNotLoadArtworkPreview'));
                         return;
                     }
-                    console.log('✅ EditTrackInfoDialog: FileReader生成Data URL成功', dataUrl.substring(0, 50) + '...');
-                    console.log('🔄 EditTrackInfoDialog: 即将设置coverPreview.src =', dataUrl.substring(0, 50) + '...');
                     this.coverPreview.src = dataUrl;
-                    console.log('✅ EditTrackInfoDialog: 封面预览更新成功');
                 };
-                reader.onerror = (e) => {
-                    console.error('❌ EditTrackInfoDialog: FileReader读取失败', e);
-                    console.log('🔄 EditTrackInfoDialog: 即将设置coverPreview.src = default-cover.svg');
+                reader.onerror = () => {
                     this.coverPreview.src = 'assets/images/default-cover.svg';
                     this.showError(t('messages:couldNotLoadArtworkPreview'));
                 };
                 reader.readAsDataURL(this.selectedCoverFile);
             } else if (this.currentTrack?.cover) {
-                // 显示当前封面 - 需要处理不同的封面数据格式
-                const cover = this.currentTrack.cover;
-                console.log('🖼️ EditTrackInfoDialog: 使用当前歌曲封面', {
-                    type: typeof cover,
-                    constructor: cover.constructor.name,
-                    value: typeof cover === 'string' ?
-                        cover.substring(0, 100) + '...' :
-                        JSON.stringify(cover)
-                });
-                this.processCoverData(cover);
+                this.processCoverData(this.currentTrack.cover);
             } else {
-                // 显示默认封面
-                console.log('🖼️ EditTrackInfoDialog: 使用默认封面');
-                console.log('🔄 EditTrackInfoDialog: 即将设置coverPreview.src = default-cover.svg');
                 this.coverPreview.src = 'assets/images/default-cover.svg';
             }
         } catch (error) {
             console.error('❌ EditTrackInfoDialog: 更新封面预览失败', error);
-            console.log('🔄 EditTrackInfoDialog: 错误恢复，即将设置coverPreview.src = default-cover.svg');
             this.coverPreview.src = 'assets/images/default-cover.svg';
         }
     }
@@ -302,63 +606,30 @@ class EditTrackInfoDialog extends Component {
     // 处理不同格式的封面数据
     processCoverData(coverData: CoverData | null | undefined): void {
         try {
-            console.log('🔍 EditTrackInfoDialog: 分析封面数据格式', {
-                type: typeof coverData,
-                isString: typeof coverData === 'string',
-                isObject: typeof coverData === 'object',
-                isNull: coverData === null,
-                isUndefined: coverData === undefined,
-                constructor: coverData ? coverData.constructor.name : 'N/A',
-                value: typeof coverData === 'string' ?
-                    coverData.substring(0, 100) + '...' :
-                    (coverData ? JSON.stringify(coverData) : coverData)
-            });
-
-            // 首先检查是否为null或undefined
             if (coverData === null || coverData === undefined) {
-                console.log('ℹ️ EditTrackInfoDialog: 封面数据为空，使用默认封面');
                 this.setDefaultCover();
                 return;
             }
 
             if (typeof coverData === 'string') {
-                // 如果是字符串，可能是URL或base64数据
                 if (coverData.trim() === '') {
-                    console.log('ℹ️ EditTrackInfoDialog: 封面数据为空字符串，使用默认封面');
                     this.setDefaultCover();
                     return;
                 }
 
                 if (this.isValidUrl(coverData)) {
-                    // 有效的URL格式
-                    console.log('✅ EditTrackInfoDialog: 封面数据是有效URL');
                     this.setCoverWithValidation(coverData);
                 } else {
-                    // 可能是base64编码的数据（没有data:前缀）
-                    console.log('🔄 EditTrackInfoDialog: 尝试作为base64数据处理');
                     const base64Url = `data:image/jpeg;base64,${coverData}`;
                     this.setCoverWithValidation(base64Url);
                 }
             } else if (typeof coverData === 'object') {
-                // 如果是对象，可能包含format和data字段
-                console.log('🔄 EditTrackInfoDialog: 处理对象格式的封面数据', {
-                    hasData: !!coverData.data,
-                    hasFormat: !!coverData.format,
-                    keys: Object.keys(coverData)
-                });
-
                 if (coverData.data) {
-                    console.log('🔄 EditTrackInfoDialog: 对象包含data字段，尝试转换为URL');
                     this.convertCoverObjectToUrl(coverData);
                 } else {
-                    console.warn('⚠️ EditTrackInfoDialog: 封面对象缺少data字段', coverData);
                     this.setDefaultCover();
                 }
             } else {
-                console.error('❌ EditTrackInfoDialog: 未知的封面数据格式', {
-                    type: typeof coverData,
-                    value: coverData
-                });
                 this.setDefaultCover();
             }
         } catch (error) {
@@ -370,76 +641,24 @@ class EditTrackInfoDialog extends Component {
     // 验证URL是否有效
     isValidUrl(url: unknown): url is string {
         if (!url || typeof url !== 'string') {
-            console.log('🔍 EditTrackInfoDialog: URL验证失败 - 无效参数', {
-                url: url,
-                type: typeof url
-            });
             return false;
         }
-
-        // 检查常见的URL格式
         const validPrefixes = ['data:', 'blob:', 'file:', 'http:', 'https:'];
-        const isValid = validPrefixes.some(prefix => url.startsWith(prefix));
-
-        console.log('🔍 EditTrackInfoDialog: URL验证结果', {
-            url: url.substring(0, 50) + '...',
-            isValid: isValid,
-            matchedPrefix: validPrefixes.find(prefix => url.startsWith(prefix)) || 'none'
-        });
-
-        return isValid;
+        return validPrefixes.some(prefix => url.startsWith(prefix));
     }
 
     // 设置封面并添加验证
     setCoverWithValidation(url: unknown): void {
-        // 严格的类型检查
-        if (typeof url !== 'string') {
-            console.error('❌ EditTrackInfoDialog: setCoverWithValidation收到非字符串URL', {
-                type: typeof url,
-                constructor: url ? url.constructor.name : 'N/A',
-                value: url
-            });
+        if (typeof url !== 'string' || !url.trim()) {
             this.setDefaultCover();
             return;
         }
 
-        if (!url || url.trim() === '') {
-            console.error('❌ EditTrackInfoDialog: setCoverWithValidation收到空URL');
-            this.setDefaultCover();
-            return;
-        }
-
-        console.log('🔄 EditTrackInfoDialog: 设置封面URL', {
-            url: url.substring(0, 100) + '...',
-            urlType: url.split(':')[0],
-            urlLength: url.length
-        });
-
-        // 清除之前的事件处理器
         this.coverPreview.onload = null;
-        this.coverPreview.onerror = null;
-
-        // 设置新的事件处理器
-        this.coverPreview.onload = () => {
-            console.log('✅ EditTrackInfoDialog: 封面加载成功', {
-                naturalWidth: this.coverPreview.naturalWidth,
-                naturalHeight: this.coverPreview.naturalHeight,
-                src: this.coverPreview.src.substring(0, 100) + '...'
-            });
-        };
-        this.coverPreview.onerror = (event) => {
-            console.warn('⚠️ EditTrackInfoDialog: 封面加载失败，使用默认封面', {
-                url: url.substring(0, 100) + '...',
-                error: event,
-                actualSrc: this.coverPreview.src
-            });
+        this.coverPreview.onerror = () => {
             this.setDefaultCover();
         };
-
-        // 设置图片源前再次验证
-        console.log('🔄 EditTrackInfoDialog: 即将设置coverPreview.src =', url.substring(0, 100) + '...');
         this.coverPreview.src = url;
-        console.log('✅ EditTrackInfoDialog: coverPreview.src已设置');
     }
 
     // 设置默认封面
@@ -452,146 +671,84 @@ class EditTrackInfoDialog extends Component {
     // 检查是否为类似Buffer的对象
     isBufferLike(obj: any): boolean {
         if (!obj) return false;
-
-        // 检查是否有Buffer的特征
         if (typeof obj === 'object' &&
             typeof obj.length === 'number' &&
             typeof obj.constructor === 'function') {
-
-            // 检查构造函数名称
-            const constructorName = obj.constructor.name;
-            if (constructorName === 'Buffer') {
+            if (obj.constructor.name === 'Buffer') {
                 return true;
             }
-
-            // 检查是否有Buffer的方法
             if (typeof obj.slice === 'function' &&
                 typeof obj.toString === 'function' &&
                 obj.length >= 0) {
                 return true;
             }
         }
-
         return false;
     }
 
     // 将封面对象转换为可用的URL
     convertCoverObjectToUrl(coverObject: CoverObject): void {
         try {
-            console.log('🔄 EditTrackInfoDialog: 转换封面对象为URL', {
-                format: coverObject.format,
-                dataType: typeof coverObject.data,
-                dataLength: coverObject.data ? coverObject.data.length : 0,
-                dataConstructor: coverObject.data ? coverObject.data.constructor.name : 'N/A'
-            });
-
             let imageData = coverObject.data;
             const format = coverObject.format || 'jpeg';
 
-            // 验证数据是否存在
             if (!imageData) {
-                console.warn('⚠️ EditTrackInfoDialog: 封面数据为空');
                 this.setDefaultCover();
                 return;
             }
 
-            // 详细的数据类型分析
-            console.log('🔍 EditTrackInfoDialog: 详细数据分析', {
-                isArrayBuffer: imageData instanceof ArrayBuffer,
-                isArray: Array.isArray(imageData),
-                isUint8Array: imageData instanceof Uint8Array,
-                isBufferLike: this.isBufferLike(imageData),
-                hasLength: typeof imageData.length === 'number',
-                length: imageData.length
-            });
-
-            // 处理不同类型的数据
             if (imageData instanceof ArrayBuffer) {
                 imageData = new Uint8Array(imageData);
-                console.log('🔄 EditTrackInfoDialog: 转换ArrayBuffer为Uint8Array');
             } else if (Array.isArray(imageData)) {
                 imageData = new Uint8Array(imageData);
-                console.log('🔄 EditTrackInfoDialog: 转换Array为Uint8Array');
             } else if (imageData instanceof Uint8Array) {
-                // 已经是正确格式
-                console.log('✅ EditTrackInfoDialog: 数据已是Uint8Array格式');
+                // 已是正确格式
             } else if (this.isBufferLike(imageData)) {
-                // 处理类似Buffer的对象（如Node.js Buffer在某些环境下的表现）
                 imageData = new Uint8Array(imageData);
-                console.log('🔄 EditTrackInfoDialog: 转换Buffer-like对象为Uint8Array');
             } else {
-                // 最后的降级方案：尝试直接使用数据
-                console.warn('⚠️ EditTrackInfoDialog: 未知数据类型，尝试降级处理', {
-                    type: typeof imageData,
-                    constructor: imageData.constructor ? imageData.constructor.name : 'unknown',
-                    hasLength: 'length' in imageData,
-                    length: imageData.length
-                });
-
                 try {
-                    // 尝试将数据转换为Uint8Array
                     if (imageData.length && typeof imageData.length === 'number') {
                         imageData = new Uint8Array(imageData);
-                        console.log('✅ EditTrackInfoDialog: 降级转换成功');
                     } else {
                         throw new Error(t('audit:unsupportedCoverData'));
                     }
-                } catch (conversionError) {
-                    console.error('❌ EditTrackInfoDialog: 降级转换失败', conversionError);
+                } catch {
                     this.setDefaultCover();
                     return;
                 }
             }
 
-            // 验证数据长度
             if (!imageData.length || imageData.length === 0) {
-                console.warn('⚠️ EditTrackInfoDialog: 封面数据长度为0');
                 this.setDefaultCover();
                 return;
             }
 
-            console.log(`✅ EditTrackInfoDialog: 数据转换完成，长度: ${imageData.length}`);
-
-            // 创建Blob
             const mimeType = format.toLowerCase();
             const blob = new Blob([imageData], {type: mimeType});
-
-            // 验证Blob
             if (blob.size === 0) {
-                console.warn('⚠️ EditTrackInfoDialog: 创建的Blob大小为0');
                 this.setDefaultCover();
                 return;
             }
-            console.log(`✅ EditTrackInfoDialog: Blob创建成功，大小: ${blob.size}, 类型: ${mimeType}`);
 
-            // 创建Object URL
             const objectUrl = this.manageObjectUrl(URL.createObjectURL(blob));
             if (!objectUrl) {
                 this.setDefaultCover();
                 return;
             }
-            console.log('✅ EditTrackInfoDialog: 封面Object URL创建成功', objectUrl);
 
-            // 设置图片源并添加验证
             this.coverPreview.src = objectUrl;
-            this.coverPreview.onload = () => {
-                console.log('✅ EditTrackInfoDialog: Object URL封面加载成功');
-            };
+            this.coverPreview.onload = null;
             this.coverPreview.onerror = () => {
-                console.warn('⚠️ EditTrackInfoDialog: Object URL封面加载失败，使用默认封面');
-                this.revokeObjectUrlManaged(objectUrl); // 清理URL
-                this.coverObjectUrls.delete(objectUrl); // 从集合中移除
+                this.revokeObjectUrlManaged(objectUrl);
+                this.coverObjectUrls.delete(objectUrl);
                 this.setDefaultCover();
             };
 
-            // 记录URL用于后续清理
             this.coverObjectUrls.add(objectUrl);
         } catch (error) {
-            console.error('❌ EditTrackInfoDialog: 转换封面对象失败', error);
-            console.error('❌ 错误详情:', {
+            console.error('❌ EditTrackInfoDialog: 转换封面对象失败', {
                 message: getErrorMessage(error),
-                stack: getErrorStack(error),
-                coverObject: coverObject
+                stack: getErrorStack(error)
             });
             this.setDefaultCover();
         }
@@ -599,7 +756,6 @@ class EditTrackInfoDialog extends Component {
 
     async selectCover(): Promise<void> {
         try {
-            console.log('🎵 EditTrackInfoDialog: 开始选择封面');
             const result = await trackMetadataEditService.selectCoverFile();
             if (result.error) {
                 this.showError(result.error);
@@ -609,9 +765,6 @@ class EditTrackInfoDialog extends Component {
                 this.selectedCoverFile = result.file;
                 this.updateCoverPreview();
                 this.validateForm();
-                console.log('✅ EditTrackInfoDialog: 封面选择成功');
-            } else {
-                console.log('🎵 EditTrackInfoDialog: 用户取消了文件选择');
             }
         } catch (error) {
             console.error('❌ EditTrackInfoDialog: 选择封面失败', error);
@@ -623,7 +776,6 @@ class EditTrackInfoDialog extends Component {
         this.selectedCoverFile = null;
         this.coverPreview.src = 'assets/images/default-cover.svg';
         this.validateForm();
-        console.log('🎵 EditTrackInfoDialog: 移除封面');
     }
 
     validateForm(): boolean {
@@ -679,7 +831,7 @@ class EditTrackInfoDialog extends Component {
             return this.selectedCoverFile !== null;
         }
 
-        const currentData: OriginalTrackFormData = {
+        const basicFields: Record<FieldName, string> = {
             title: this.titleInput.value.trim(),
             artist: this.artistInput.value.trim(),
             album: this.albumInput.value.trim(),
@@ -687,11 +839,29 @@ class EditTrackInfoDialog extends Component {
             genre: this.genreInput.value.trim()
         };
 
-        // 检查基本信息是否有变化
-        for (const key of Object.keys(currentData) as FieldName[]) {
-            if (currentData[key] !== (this.originalData[key] || '')) {
+        for (const key of Object.keys(basicFields) as FieldName[]) {
+            if (basicFields[key] !== (this.originalData[key] || '')) {
                 return true;
             }
+        }
+
+        // 检查多值芯片字段是否有变化
+        for (const field of CHIP_FIELD_KEYS) {
+            if (!areStringArraysEqual(this.chipValues[field], this.originalData[field])) {
+                return true;
+            }
+            if (this.chipElements[field]?.input?.value.trim()) {
+                return true;
+            }
+        }
+
+        // 检查语言与人声/纯音乐分类是否有变化
+        if (this.getSelectedLanguage() !== this.originalData.language) {
+            return true;
+        }
+        const currentVocalTag = (this.vocalTagSelect?.value || '') as VocalTypeOverride | '';
+        if (currentVocalTag !== this.originalData.vocalTypeTag) {
+            return true;
         }
 
         // 检查是否选择了新封面
@@ -728,12 +898,32 @@ class EditTrackInfoDialog extends Component {
         this.albumInput.value = '';
         this.yearInput.value = '';
         this.genreInput.value = '';
+        for (const field of CHIP_FIELD_KEYS) {
+            this.chipValues[field] = [];
+            if (this.chipElements?.[field]?.input) {
+                this.chipElements[field].input.value = '';
+            }
+            if (this.chipElements?.[field]?.list) {
+                this.chipElements[field].list.innerHTML = '';
+            }
+        }
+        if (this.languageSelect) this.languageSelect.value = '';
+        if (this.languageCustomInput) {
+            this.languageCustomInput.value = '';
+            this.languageCustomInput.style.display = 'none';
+        }
+        if (this.vocalTagSelect) this.vocalTagSelect.value = '';
         this.coverPreview.src = 'assets/images/default-cover.svg';
         this.selectedCoverFile = null;
         this.confirmBtn.disabled = true;
     }
 
     async saveChanges(): Promise<void> {
+        // 先提交所有多值芯片框中尚未按 Enter 的输入内容
+        for (const field of CHIP_FIELD_KEYS) {
+            this.commitChipInput(field);
+        }
+
         if (!this.validateForm()) {
             return;
         }
@@ -746,13 +936,23 @@ class EditTrackInfoDialog extends Component {
             setLocalizedText(this.confirmBtn, 'messages:saving', {}, 'textContent');
 
             const track = this.currentTrack;
+            const language = this.getSelectedLanguage();
+            const vocalTypeTagValue = (this.vocalTagSelect?.value || '') as VocalTypeOverride | '';
+
             const updatedData: MetadataUpdatePayload = {
                 filePath: track.filePath,
                 title: this.titleInput.value.trim(),
                 artist: this.artistInput.value.trim(),
                 album: this.albumInput.value.trim(),
                 year: this.yearInput.value.trim() || null,
-                genre: this.genreInput.value.trim() || null
+                genre: this.genreInput.value.trim() || null,
+                artists: [...this.chipValues.artists],
+                composer: [...this.chipValues.composer],
+                lyricist: [...this.chipValues.lyricist],
+                arranger: [...this.chipValues.arranger],
+                mixer: [...this.chipValues.mixer],
+                language: language || null,
+                vocalTypeTag: vocalTypeTagValue || null
             };
 
             const result = await trackMetadataEditService.saveTrackMetadata(track, updatedData, this.selectedCoverFile);

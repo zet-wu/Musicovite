@@ -10,6 +10,8 @@ import type {ComponentMap} from "@/app/runtime/components/ComponentTypes";
 
 export interface NavigationComponentBindingHost {
     handleSearchQuery(query: string): Promise<void>;
+    handleSearchScopeChanged(): Promise<void>;
+    handleLibraryFilterChanged(): Promise<void>;
     handleViewChange(view: AppView): Promise<void>;
     handlePlaylistSelected(playlist: Playlist): Promise<void>;
     handleNetworkDriveSelected(drive: unknown): Promise<void>;
@@ -33,6 +35,7 @@ export interface PageComponentBindingHost {
 export type ComponentEventName =
     | 'recentPage'
     | 'artistsPage'
+    | 'creatorsPage'
     | 'albumsPage'
     | 'playlistsPage'
     | 'folderSourcesPage'

@@ -125,6 +125,11 @@ export class ContentUIFacade {
         await this.app.components.artistsPage?.show();
     }
 
+    async showCreatorsPage(): Promise<void> {
+        this.activate('creators');
+        await this.app.components.creatorsPage?.show();
+    }
+
     async showAlbumsPage(): Promise<void> {
         this.activate('albums');
         await this.app.components.albumsPage?.show();
@@ -153,6 +158,7 @@ export class ContentUIFacade {
         this.app.components.homePage?.hide();
         this.app.components.recentPage?.hide();
         this.app.components.artistsPage?.hide();
+        this.app.components.creatorsPage?.hide();
         this.app.components.albumsPage?.hide();
         this.app.components.playlistsPage?.hide();
         this.app.components.folderSourcesPage?.hide();
@@ -184,6 +190,10 @@ export class ContentUIFacade {
 
     updateArtistsPageButtonVisibility(enabled: boolean): void {
         this.app.components.navigation?.updateArtistsPageButtonVisibility?.(enabled);
+    }
+
+    updateCreatorsPageButtonVisibility(enabled: boolean): void {
+        this.app.components.navigation?.updateCreatorsPageButtonVisibility?.(enabled);
     }
 
     updateAlbumsPageButtonVisibility(enabled: boolean): void {

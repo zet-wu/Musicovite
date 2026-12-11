@@ -60,6 +60,23 @@
     padding: 6px 12px;
     border-radius: var(--radius-md);
     color: var(--color-text-secondary);
+    transition: background-color 150ms ease, color 150ms ease;
+  }
+
+  .segmented .seg-btn.seg-icon-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 28px;
+    padding: 0;
+
+    .seg-icon {
+      width: 17px;
+      height: 17px;
+      fill: currentColor;
+      display: block;
+    }
   }
 
   .segmented .seg-btn:hover {

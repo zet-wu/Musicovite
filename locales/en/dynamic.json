@@ -162,5 +162,6 @@
   "diagnosticTimestamps_one": "Timestamps: {{count}}",
   "diagnosticError": "Error: {{details}}",
   "removeFolderConfirm": "Remove this folder?\n\n{{path}}\n\nTracks indexed only by this source will be removed from the library and playlists. Original audio files will be kept.",
-  "shortcutConflictConfirm": "Shortcut \"{{shortcut}}\" conflicts with:\n{{conflicts}}\n\nOverwrite existing shortcuts?"
+  "shortcutConflictConfirm": "Shortcut \"{{shortcut}}\" conflicts with:\n{{conflicts}}\n\nOverwrite existing shortcuts?",
+  "vocalTypeUpdated": "Updated {{count}} track(s) to \"{{status}}\""
 }

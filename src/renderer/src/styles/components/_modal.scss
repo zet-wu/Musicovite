@@ -15,7 +15,7 @@
 
 .modal-dialog {
   background: var(--color-body-bg);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-xl);
   box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
   max-width: 500px;
   width: 90%;
@@ -56,15 +56,21 @@
 }
 
 .modal-close-btn {
-  background: none;
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
   border: none;
   cursor: pointer;
-  padding: var(--spacing-xs);
-  border-radius: var(--radius-md);
+  padding: 0;
+  border-radius: 50%;
   transition: background-color var(--transition-fast);
 
   &:hover {
-    background: var(--color-bg-hover);
+    background: var(--color-hover);
   }
 
   .icon {

@@ -162,5 +162,6 @@
   "diagnosticTimestamps_one": "時間戳數量: {{count}}",
   "diagnosticError": "錯誤: {{details}}",
   "removeFolderConfirm": "確定要移除資料夾嗎？\n\n{{path}}\n\n移除後，僅由該來源覆蓋的歌曲會立即從音樂庫和播放清單引用中移除，但不會刪除任何原始音訊檔案。",
-  "shortcutConflictConfirm": "快速鍵 \"{{shortcut}}\" 與以下快速鍵衝突：\n{{conflicts}}\n\n是否要覆蓋現有快速鍵？"
+  "shortcutConflictConfirm": "快速鍵 \"{{shortcut}}\" 與以下快速鍵衝突：\n{{conflicts}}\n\n是否要覆蓋現有快速鍵？",
+  "vocalTypeUpdated": "已將 {{count}} 首歌曲更新為「{{status}}」"
 }
