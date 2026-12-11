@@ -1,12 +1,18 @@
 /**
  * 音频元数据处理工具模块
- * 提供音频文件元数据解析、内嵌歌词提取等功能
+ * 提供音频文件元数据解析、扩展标签提取与内嵌歌词提取等功能
  */
 
 import * as path from 'path';
 import * as mm from 'music-metadata';
 import {fixStringEncoding} from './string';
-import type {TrackMetadata} from '../types/global';
+import type {
+    TrackCredits,
+    TrackMetadata,
+    VocalType,
+    VocalTypeOverride,
+    VocalTypeSource
+} from '../types/global';
 
 /**
  * 同步歌词时间戳
@@ -55,6 +61,284 @@ export interface ParseMetadataOptions {
 }
 
 /**
+ * 扩展元数据解析结果
+ */
+export interface ExtendedMetadataFields {
+    artists: string[];
+    credits: TrackCredits;
+    language?: string;
+    vocalTypeTag?: VocalTypeOverride;
+    vocalType: VocalType;
+    vocalTypeSource: VocalTypeSource;
+}
+
+/**
+ * 规范化人声/纯音乐标签值（仅接受 vocal / instrumental，大小写不敏感）
+ */
+export function normalizeVocalTypeTag(value: unknown): VocalTypeOverride | undefined {
+    if (typeof value !== 'string') return undefined;
+    const normalized = value.trim().toLowerCase();
+    if (normalized === 'vocal' || normalized === 'instrumental') {
+        return normalized;
+    }
+    return undefined;
+}
+
+/**
+ * 规范化语言代码（ISO 639-3 小写）
+ */
+export function normalizeLanguageCode(value: unknown): string | undefined {
+    if (typeof value !== 'string') return undefined;
+    const normalized = value.trim().toLowerCase();
+    return normalized || undefined;
+}
+
+/**
+ * 按优先级判定最终人声/纯音乐分类：
+ * 手动覆写 > VOCAL_TYPE 自定义标签 > LANGUAGE=zxx（视为 instrumental） > unknown
+ */
+export function resolveVocalType(
+    vocalTypeTag?: VocalTypeOverride,
+    language?: string,
+    manualOverride?: VocalTypeOverride
+): {vocalType: VocalType; vocalTypeSource: VocalTypeSource} {
+    const normalizedOverride = normalizeVocalTypeTag(manualOverride);
+    if (normalizedOverride) {
+        return {vocalType: normalizedOverride, vocalTypeSource: 'manual'};
+    }
+    const normalizedTag = normalizeVocalTypeTag(vocalTypeTag);
+    if (normalizedTag) {
+        return {vocalType: normalizedTag, vocalTypeSource: 'tag'};
+    }
+    if (normalizeLanguageCode(language) === 'zxx') {
+        return {vocalType: 'instrumental', vocalTypeSource: 'language'};
+    }
+    return {vocalType: 'unknown', vocalTypeSource: 'unknown'};
+}
+
+/**
+ * 收集字符串值并去重（保留原始顺序）
+ */
+function pushUniqueStrings(target: string[], seen: Set<string>, value: unknown): void {
+    if (value === null || value === undefined) return;
+    if (Array.isArray(value)) {
+        for (const item of value) {
+            pushUniqueStrings(target, seen, item);
+        }
+        return;
+    }
+    if (typeof value === 'string') {
+        const fixed = fixStringEncoding(value).trim();
+        if (fixed && !seen.has(fixed)) {
+            seen.add(fixed);
+            target.push(fixed);
+        }
+        return;
+    }
+    if (typeof value === 'object' && typeof (value as any).text === 'string') {
+        pushUniqueStrings(target, seen, (value as any).text);
+    }
+}
+
+/**
+ * 解析 MP4 freeform 标签名（如 ----:com.apple.iTunes:ARTISTS -> ARTISTS）
+ */
+function extractFreeformName(tagId: string): string | null {
+    const match = tagId.match(/^----:[^:]+:(.+)$/i);
+    return match ? match[1].trim() : null;
+}
+
+/**
+ * 提取 ID3 TIPL/IPLS 角色映射条目
+ */
+function extractTiplRoleValues(value: unknown, targetRoles: Set<string>, target: string[], seen: Set<string>): void {
+    if (!value) return;
+    if (typeof value === 'object' && !Array.isArray(value)) {
+        const record = value as Record<string, unknown>;
+        if (typeof record.key === 'string' && 'value' in record) {
+            if (targetRoles.has(record.key.trim().toLowerCase())) {
+                pushUniqueStrings(target, seen, record.value);
+            }
+            return;
+        }
+        for (const [role, person] of Object.entries(record)) {
+            if (targetRoles.has(role.trim().toLowerCase())) {
+                pushUniqueStrings(target, seen, person);
+            }
+        }
+        return;
+    }
+    if (Array.isArray(value)) {
+        // 兼容形如 ['arranger', '藤間仁', 'mix', '近藤久芳'] 或 [['arranger', '藤間仁']]
+        if (value.length > 0 && Array.isArray(value[0])) {
+            for (const pair of value) {
+                if (Array.isArray(pair) && pair.length >= 2 && typeof pair[0] === 'string') {
+                    if (targetRoles.has(pair[0].trim().toLowerCase())) {
+                        pushUniqueStrings(target, seen, pair[1]);
+                    }
+                }
+            }
+            return;
+        }
+        for (let i = 0; i + 1 < value.length; i += 2) {
+            if (typeof value[i] === 'string' && targetRoles.has(value[i].trim().toLowerCase())) {
+                pushUniqueStrings(target, seen, value[i + 1]);
+            }
+        }
+    }
+}
+
+/**
+ * 从 music-metadata 解析结果中统一提取四类扩展元数据
+ */
+export function extractExtendedMetadata(
+    metadata: mm.IAudioMetadata,
+    displayArtist: string
+): ExtendedMetadataFields {
+    const explicitArtists: string[] = [];
+    const explicitArtistsSeen = new Set<string>();
+
+    const composer: string[] = [];
+    const composerSeen = new Set<string>();
+    const lyricist: string[] = [];
+    const lyricistSeen = new Set<string>();
+    const arranger: string[] = [];
+    const arrangerSeen = new Set<string>();
+    const mixer: string[] = [];
+    const mixerSeen = new Set<string>();
+
+    let language: string | undefined = normalizeLanguageCode(metadata.common?.language);
+    let vocalTypeTag: VocalTypeOverride | undefined;
+
+    // 先收集 common 中的标准字段
+    pushUniqueStrings(composer, composerSeen, metadata.common?.composer);
+    pushUniqueStrings(lyricist, lyricistSeen, metadata.common?.lyricist);
+    pushUniqueStrings(mixer, mixerSeen, (metadata.common as any)?.mixer);
+
+    const nativeGroups = metadata.native ? Object.values(metadata.native) : [];
+    for (const tags of nativeGroups) {
+        if (!Array.isArray(tags)) continue;
+        for (const tag of tags) {
+            if (!tag || typeof tag.id !== 'string') continue;
+            const rawId = tag.id;
+            const upperId = rawId.toUpperCase();
+            const freeformName = extractFreeformName(rawId);
+            const upperFreeform = freeformName ? freeformName.toUpperCase() : null;
+
+            // ID3 TXXX 自定义帧处理（兼容 {id: 'TXXX', value: {description, text}} 与 {id: 'TXXX:DESC', value} 两种形态）
+            if (
+                (upperId === 'TXXX' && tag.value && typeof tag.value === 'object') ||
+                upperId.startsWith('TXXX:')
+            ) {
+                const desc = upperId.startsWith('TXXX:')
+                    ? upperId.slice('TXXX:'.length).trim()
+                    : String((tag.value as any).description ?? '').trim().toUpperCase();
+                const textVal = upperId.startsWith('TXXX:')
+                    ? tag.value
+                    : (tag.value as any).text;
+                if (desc === 'ARTISTS') {
+                    pushUniqueStrings(explicitArtists, explicitArtistsSeen, textVal);
+                } else if (desc === 'COMPOSER') {
+                    pushUniqueStrings(composer, composerSeen, textVal);
+                } else if (desc === 'LYRICIST') {
+                    pushUniqueStrings(lyricist, lyricistSeen, textVal);
+                } else if (desc === 'ARRANGER') {
+                    pushUniqueStrings(arranger, arrangerSeen, textVal);
+                } else if (desc === 'MIXER') {
+                    pushUniqueStrings(mixer, mixerSeen, textVal);
+                } else if (desc === 'LANGUAGE' && !language) {
+                    const candidate = Array.isArray(textVal) ? textVal[0] : textVal;
+                    language = normalizeLanguageCode(candidate);
+                } else if (desc === 'VOCAL_TYPE' && !vocalTypeTag) {
+                    const candidate = Array.isArray(textVal) ? textVal[0] : textVal;
+                    vocalTypeTag = normalizeVocalTypeTag(candidate);
+                }
+                continue;
+            }
+
+            // ID3 TIPL / IPLS 参与人员帧（arranger / mix）
+            if (upperId === 'TIPL' || upperId === 'IPLS') {
+                extractTiplRoleValues(tag.value, new Set(['arranger']), arranger, arrangerSeen);
+                extractTiplRoleValues(tag.value, new Set(['mix', 'mixer']), mixer, mixerSeen);
+                continue;
+            }
+
+            // 多值 ARTISTS
+            if (upperId === 'ARTISTS' || upperFreeform === 'ARTISTS') {
+                pushUniqueStrings(explicitArtists, explicitArtistsSeen, tag.value);
+                continue;
+            }
+
+            // 作曲
+            if (rawId === '©wrt' || upperId === 'COMPOSER' || upperId === 'TCOM' || upperFreeform === 'COMPOSER') {
+                pushUniqueStrings(composer, composerSeen, tag.value);
+                continue;
+            }
+
+            // 作词
+            if (upperId === 'LYRICIST' || upperId === 'TEXT' || upperFreeform === 'LYRICIST') {
+                pushUniqueStrings(lyricist, lyricistSeen, tag.value);
+                continue;
+            }
+
+            // 编曲（兼容 Picard M4A 小写 arranger）
+            if (upperId === 'ARRANGER' || upperFreeform === 'ARRANGER') {
+                pushUniqueStrings(arranger, arrangerSeen, tag.value);
+                continue;
+            }
+
+            // 混音
+            if (upperId === 'MIXER' || upperFreeform === 'MIXER') {
+                pushUniqueStrings(mixer, mixerSeen, tag.value);
+                continue;
+            }
+
+            // 语言
+            if ((upperId === 'LANGUAGE' || upperId === 'TLAN' || upperFreeform === 'LANGUAGE') && !language) {
+                const candidate = Array.isArray(tag.value) ? tag.value[0] : tag.value;
+                language = normalizeLanguageCode(candidate);
+                continue;
+            }
+
+            // 人声/纯音乐自定义标签（大小写不敏感）
+            if ((upperId === 'VOCAL_TYPE' || upperFreeform === 'VOCAL_TYPE') && !vocalTypeTag) {
+                const candidate = Array.isArray(tag.value) ? tag.value[0] : tag.value;
+                vocalTypeTag = normalizeVocalTypeTag(candidate);
+            }
+        }
+    }
+
+    // 演唱者归一化：优先显式 ARTISTS；其次多值 common.artists；最后回退 displayArtist
+    let artists: string[];
+    if (explicitArtists.length > 0) {
+        artists = explicitArtists;
+    } else if (Array.isArray(metadata.common?.artists) && metadata.common.artists.length > 1) {
+        const fallbackArtists: string[] = [];
+        const fallbackSeen = new Set<string>();
+        pushUniqueStrings(fallbackArtists, fallbackSeen, metadata.common.artists);
+        artists = fallbackArtists.length > 0 ? fallbackArtists : (displayArtist ? [displayArtist] : []);
+    } else {
+        artists = displayArtist ? [displayArtist] : [];
+    }
+
+    const {vocalType, vocalTypeSource} = resolveVocalType(vocalTypeTag, language);
+
+    return {
+        artists,
+        credits: {
+            composer,
+            lyricist,
+            arranger,
+            mixer
+        },
+        language,
+        vocalTypeTag,
+        vocalType,
+        vocalTypeSource
+    };
+}
+
+/**
  * 判断是否为歌词标签
  * @param tagId - 标签ID
  * @param format - 音频格式
@@ -64,7 +348,7 @@ function isLyricsTag(tagId: string, format: string): boolean {
     const lyricsTagIds = [
         'USLT', 'LYRICS', 'UNSYNCED LYRICS', 'UNSYNCEDLYRICS',
         'SYLT', 'SYNCHRONIZED LYRICS', 'SYNCEDLYRICS',
-        'TXXX', '©LYR', 'LYR', 'LYRICIST'
+        'TXXX', '©LYR', 'LYR'
     ];
 
     // 对于Vorbis Comments格式，还要检查其他可能的标签
@@ -307,7 +591,7 @@ export function extractAllEmbeddedLyrics(metadata: mm.IAudioMetadata): (Embedded
                     }
                 }
             }
-            if (!embeddedLyrics && isLyricsTag(tagId, format) && tagId !== 'LYRICIST'
+            if (!embeddedLyrics && isLyricsTag(tagId, format)
                 && (tagId !== 'TXXX' || /LYRIC|歌词/i.test(String((tag.value as any)?.description ?? '')))) {
                 embeddedLyrics = {
                     type: tagId === 'TXXX' ? 'TXXX' : tagId === 'SYLT' ? 'SYLT' : 'USLT',
@@ -340,8 +624,12 @@ export function getMimeTypeFromExtension(filePath: string): string {
         '.flac': 'audio/flac',
         '.wav': 'audio/wav',
         '.ogg': 'audio/ogg',
+        '.opus': 'audio/opus',
         '.m4a': 'audio/mp4',
-        '.aac': 'audio/aac'
+        '.mp4': 'audio/mp4',
+        '.aac': 'audio/aac',
+        '.wma': 'audio/x-ms-wma',
+        '.ape': 'audio/ape'
     };
     return mimeTypes[ext] || 'audio/mpeg';
 }
@@ -385,6 +673,7 @@ export async function parseMetadata(
         const title = fixStringEncoding(metadata.common.title || path.basename(filePath, path.extname(filePath)));
         const artist = fixStringEncoding(metadata.common.artist || metadata.common.albumartist || '');
         const album = fixStringEncoding(metadata.common.album || '');
+        const albumArtist = metadata.common.albumartist ? fixStringEncoding(metadata.common.albumartist) : undefined;
         const duration = metadata.format.duration || 0;
         const bitrate = metadata.format.bitrate || 0;
         const sampleRate = metadata.format.sampleRate || 0;
@@ -393,6 +682,9 @@ export async function parseMetadata(
 
         const track = metadata.common.track?.no ?? undefined;
         const disc = metadata.common.disk?.no ?? undefined;
+
+        // 提取四类扩展元数据（演唱者归一化、创作者多角色、语言、人声分类）
+        const extended = extractExtendedMetadata(metadata, artist);
 
         // 提取专辑封面
         let cover: { format: string; data: Buffer } | undefined;
@@ -420,7 +712,9 @@ export async function parseMetadata(
         return {
             title,
             artist,
+            artists: extended.artists,
             album,
+            albumArtist,
             duration,
             bitrate,
             sampleRate,
@@ -428,6 +722,11 @@ export async function parseMetadata(
             genre,
             trackNumber: track,
             diskNumber: disc,
+            credits: extended.credits,
+            language: extended.language,
+            vocalTypeTag: extended.vocalTypeTag,
+            vocalType: extended.vocalType,
+            vocalTypeSource: extended.vocalTypeSource,
             cover,
             embeddedLyrics
         };

@@ -1,5 +1,6 @@
 """
 音频元数据编辑器
+支持 FLAC / M4A(MP4) / OGG(Vorbis/FLAC) / Opus / MP3 / WAV 多值扩展标签读写
 """
 
 import argparse
@@ -17,12 +18,26 @@ if sys.platform == 'win32':
 
 try:
     from mutagen import File
-    from mutagen.id3 import ID3NoHeaderError
-    from mutagen.flac import FLAC
-    from mutagen.mp4 import MP4, MP4Cover
+    from mutagen.flac import FLAC, Picture
+    from mutagen.mp4 import MP4, MP4Cover, MP4FreeForm, AtomDataType
     from mutagen.oggvorbis import OggVorbis
     from mutagen.oggflac import OggFLAC
-    from mutagen.apev2 import APEv2File
+    from mutagen.oggopus import OggOpus
+    from mutagen.mp3 import MP3
+    from mutagen.wave import WAVE
+    from mutagen.id3 import (
+        APIC,
+        TALB,
+        TCOM,
+        TCON,
+        TDRC,
+        TEXT,
+        TIPL,
+        TIT2,
+        TLAN,
+        TPE1,
+        TXXX,
+    )
 except ImportError as e:
     print(json.dumps({
         "success": False,
@@ -48,6 +63,44 @@ def detect_audio_format(file_path):
     except Exception as e:
         log_debug(f"格式检测失败: {str(e)}")
         return None
+
+
+def normalize_string_list(value):
+    """归一化多值字符串列表（去空白、去重、保序）"""
+    if value is None:
+        return []
+    if isinstance(value, str):
+        items = [value]
+    elif isinstance(value, (list, tuple)):
+        items = value
+    else:
+        return []
+
+    result = []
+    seen = set()
+    for item in items:
+        if item is None:
+            continue
+        cleaned = str(item).strip()
+        if cleaned and cleaned not in seen:
+            seen.add(cleaned)
+            result.append(cleaned)
+    return result
+
+
+def normalize_language(value):
+    if value is None:
+        return ""
+    return str(value).strip().lower()
+
+
+def normalize_vocal_type_tag(value):
+    if value is None:
+        return ""
+    cleaned = str(value).strip().lower()
+    if cleaned in ("vocal", "instrumental"):
+        return cleaned
+    return ""
 
 
 def load_cover_data(metadata):
@@ -79,30 +132,58 @@ def load_cover_data(metadata):
     return cover_data
 
 
+def _set_vorbis_tag(audio, key, values):
+    if values:
+        audio[key] = values
+    elif key in audio:
+        del audio[key]
+
+
+def _apply_vorbis_metadata(audio, metadata):
+    """通用 Vorbis Comment 写入逻辑（适用于 FLAC / OggVorbis / OggFLAC / OggOpus）"""
+    if metadata.get('title'):
+        audio['TITLE'] = [str(metadata['title']).strip()]
+    if metadata.get('artist'):
+        audio['ARTIST'] = [str(metadata['artist']).strip()]
+    if 'album' in metadata:
+        album = str(metadata['album'] or '').strip()
+        _set_vorbis_tag(audio, 'ALBUM', [album] if album else [])
+    if 'year' in metadata:
+        year = str(metadata['year'] or '').strip()
+        _set_vorbis_tag(audio, 'DATE', [year] if year else [])
+    if 'genre' in metadata:
+        genre = str(metadata['genre'] or '').strip()
+        _set_vorbis_tag(audio, 'GENRE', [genre] if genre else [])
+
+    # 扩展多值标签
+    if 'artists' in metadata:
+        _set_vorbis_tag(audio, 'ARTISTS', normalize_string_list(metadata['artists']))
+    if 'composer' in metadata:
+        _set_vorbis_tag(audio, 'COMPOSER', normalize_string_list(metadata['composer']))
+    if 'lyricist' in metadata:
+        _set_vorbis_tag(audio, 'LYRICIST', normalize_string_list(metadata['lyricist']))
+    if 'arranger' in metadata:
+        _set_vorbis_tag(audio, 'ARRANGER', normalize_string_list(metadata['arranger']))
+    if 'mixer' in metadata:
+        _set_vorbis_tag(audio, 'MIXER', normalize_string_list(metadata['mixer']))
+    if 'language' in metadata:
+        lang = normalize_language(metadata['language'])
+        _set_vorbis_tag(audio, 'LANGUAGE', [lang] if lang else [])
+    if 'vocalTypeTag' in metadata:
+        vt = normalize_vocal_type_tag(metadata['vocalTypeTag'])
+        _set_vorbis_tag(audio, 'VOCAL_TYPE', [vt] if vt else [])
+
+
 def update_flac_metadata(file_path, metadata):
     try:
         audio = FLAC(file_path)
-
-        # 更新基本元数据
-        if metadata.get('title'):
-            audio['TITLE'] = metadata['title']
-        if metadata.get('artist'):
-            audio['ARTIST'] = metadata['artist']
-        if metadata.get('album'):
-            audio['ALBUM'] = metadata['album']
-        if metadata.get('year'):
-            audio['DATE'] = str(metadata['year'])
-        if metadata.get('genre'):
-            audio['GENRE'] = metadata['genre']
+        _apply_vorbis_metadata(audio, metadata)
 
         # 处理封面
         cover_data = load_cover_data(metadata)
         if cover_data:
             try:
-                # 清除现有封面
                 audio.clear_pictures()
-                # 添加新封面
-                from mutagen.flac import Picture
                 picture = Picture()
                 picture.type = 3  # Cover (front)
                 picture.mime = 'image/jpeg'
@@ -120,22 +201,102 @@ def update_flac_metadata(file_path, metadata):
         return False
 
 
+def _set_mp4_freeform(audio, key, values, alias_keys=None):
+    """写入或清除 MP4 FreeForm 自定义原子"""
+    if alias_keys:
+        for alias in alias_keys:
+            if alias != key and alias in audio:
+                del audio[alias]
+    if values:
+        audio[key] = [
+            MP4FreeForm(v.encode('utf-8'), dataformat=AtomDataType.UTF8)
+            for v in values
+        ]
+    elif key in audio:
+        del audio[key]
+
+
 def update_mp4_metadata(file_path, metadata):
     """更新M4A/MP4元数据"""
     try:
         audio = MP4(file_path)
 
-        # 更新基本元数据
+        # 基本元数据
         if metadata.get('title'):
-            audio['\xa9nam'] = metadata['title']
+            audio['\xa9nam'] = [str(metadata['title']).strip()]
         if metadata.get('artist'):
-            audio['\xa9ART'] = metadata['artist']
-        if metadata.get('album'):
-            audio['\xa9alb'] = metadata['album']
-        if metadata.get('year'):
-            audio['\xa9day'] = str(metadata['year'])
-        if metadata.get('genre'):
-            audio['\xa9gen'] = metadata['genre']
+            audio['\xa9ART'] = [str(metadata['artist']).strip()]
+        if 'album' in metadata:
+            album = str(metadata['album'] or '').strip()
+            if album:
+                audio['\xa9alb'] = [album]
+            elif '\xa9alb' in audio:
+                del audio['\xa9alb']
+        if 'year' in metadata:
+            year = str(metadata['year'] or '').strip()
+            if year:
+                audio['\xa9day'] = [year]
+            elif '\xa9day' in audio:
+                del audio['\xa9day']
+        if 'genre' in metadata:
+            genre = str(metadata['genre'] or '').strip()
+            if genre:
+                audio['\xa9gen'] = [genre]
+            elif '\xa9gen' in audio:
+                del audio['\xa9gen']
+
+        # 扩展多值标签（对齐 MusicBrainz Picard 3.0.5 与 Vocalcite 契约）
+        if 'artists' in metadata:
+            _set_mp4_freeform(
+                audio,
+                '----:com.apple.iTunes:ARTISTS',
+                normalize_string_list(metadata['artists']),
+                alias_keys=['----:com.apple.iTunes:artists']
+            )
+        if 'composer' in metadata:
+            composers = normalize_string_list(metadata['composer'])
+            if composers:
+                audio['\xa9wrt'] = composers
+            elif '\xa9wrt' in audio:
+                del audio['\xa9wrt']
+        if 'lyricist' in metadata:
+            _set_mp4_freeform(
+                audio,
+                '----:com.apple.iTunes:LYRICIST',
+                normalize_string_list(metadata['lyricist']),
+                alias_keys=['----:com.apple.iTunes:lyricist']
+            )
+        if 'arranger' in metadata:
+            # Picard 在 M4A 中使用小写 arranger
+            _set_mp4_freeform(
+                audio,
+                '----:com.apple.iTunes:arranger',
+                normalize_string_list(metadata['arranger']),
+                alias_keys=['----:com.apple.iTunes:ARRANGER']
+            )
+        if 'mixer' in metadata:
+            _set_mp4_freeform(
+                audio,
+                '----:com.apple.iTunes:MIXER',
+                normalize_string_list(metadata['mixer']),
+                alias_keys=['----:com.apple.iTunes:mixer']
+            )
+        if 'language' in metadata:
+            lang = normalize_language(metadata['language'])
+            _set_mp4_freeform(
+                audio,
+                '----:com.apple.iTunes:LANGUAGE',
+                [lang] if lang else [],
+                alias_keys=['----:com.apple.iTunes:language']
+            )
+        if 'vocalTypeTag' in metadata:
+            vt = normalize_vocal_type_tag(metadata['vocalTypeTag'])
+            _set_mp4_freeform(
+                audio,
+                '----:com.apple.iTunes:VOCAL_TYPE',
+                [vt] if vt else [],
+                alias_keys=['----:com.apple.iTunes:vocal_type']
+            )
 
         # 处理封面
         cover_data = load_cover_data(metadata)
@@ -153,28 +314,164 @@ def update_mp4_metadata(file_path, metadata):
         return False
 
 
-def update_ogg_metadata(file_path, metadata):
+def update_ogg_metadata(file_path, metadata, format_type):
+    """更新 OggVorbis / OggFLAC / OggOpus 元数据"""
     try:
-        audio = OggVorbis(file_path)
+        if format_type == 'OggOpus':
+            audio = OggOpus(file_path)
+        elif format_type == 'OggFLAC':
+            audio = OggFLAC(file_path)
+        else:
+            audio = OggVorbis(file_path)
 
-        # 更新基本元数据
-        if metadata.get('title'):
-            audio['TITLE'] = metadata['title']
-        if metadata.get('artist'):
-            audio['ARTIST'] = metadata['artist']
-        if metadata.get('album'):
-            audio['ALBUM'] = metadata['album']
-        if metadata.get('year'):
-            audio['DATE'] = str(metadata['year'])
-        if metadata.get('genre'):
-            audio['GENRE'] = metadata['genre']
-
-        # OGG Vorbis 不直接支持内嵌封面，但可以通过 METADATA_BLOCK_PICTURE 实现
-        # 跳过封面处理，实现较复杂
+        _apply_vorbis_metadata(audio, metadata)
         audio.save()
         return True
     except Exception as e:
-        log_debug(f"OGG元数据更新失败: {str(e)}")
+        log_debug(f"{format_type}元数据更新失败: {str(e)}")
+        return False
+
+
+def _set_id3_txxx(tags, desc, values):
+    """大小写不敏感地替换或删除 TXXX 帧"""
+    target_lower = desc.lower()
+    keys_to_remove = [
+        k for k in list(tags.keys())
+        if k.startswith('TXXX:') and k[5:].lower() == target_lower
+    ]
+    for k in keys_to_remove:
+        del tags[k]
+
+    if values:
+        tags.add(TXXX(encoding=3, desc=desc, text=values))
+
+
+def _update_id3_tipl(tags, arrangers=None, mixers=None):
+    """仅更新 TIPL 中指定的 arranger/mix 角色，保留其他角色条目"""
+    existing_people = []
+    if 'TIPL' in tags:
+        existing_people = list(tags['TIPL'].people)
+
+    updated_people = []
+    for pair in existing_people:
+        if not isinstance(pair, (list, tuple)) or len(pair) < 2:
+            continue
+        role_lower = str(pair[0]).strip().lower()
+        if arrangers is not None and role_lower == 'arranger':
+            continue
+        if mixers is not None and role_lower in ('mix', 'mixer'):
+            continue
+        updated_people.append((str(pair[0]), str(pair[1])))
+
+    if arrangers is not None:
+        for person in arrangers:
+            updated_people.append(('arranger', person))
+    if mixers is not None:
+        for person in mixers:
+            updated_people.append(('mix', person))
+
+    if updated_people:
+        tags.setall('TIPL', [TIPL(encoding=3, people=updated_people)])
+    else:
+        tags.delall('TIPL')
+
+
+def _apply_id3_metadata(tags, metadata):
+    """通用 ID3v2.4 写入逻辑（适用于 MP3 与 WAV）"""
+    if metadata.get('title'):
+        tags.setall('TIT2', [TIT2(encoding=3, text=[str(metadata['title']).strip()])])
+    if metadata.get('artist'):
+        tags.setall('TPE1', [TPE1(encoding=3, text=[str(metadata['artist']).strip()])])
+    if 'album' in metadata:
+        album = str(metadata['album'] or '').strip()
+        if album:
+            tags.setall('TALB', [TALB(encoding=3, text=[album])])
+        else:
+            tags.delall('TALB')
+    if 'year' in metadata:
+        year = str(metadata['year'] or '').strip()
+        if year:
+            tags.setall('TDRC', [TDRC(encoding=3, text=[year])])
+        else:
+            tags.delall('TDRC')
+    if 'genre' in metadata:
+        genre = str(metadata['genre'] or '').strip()
+        if genre:
+            tags.setall('TCON', [TCON(encoding=3, text=[genre])])
+        else:
+            tags.delall('TCON')
+
+    # 扩展多值标签
+    if 'artists' in metadata:
+        _set_id3_txxx(tags, 'ARTISTS', normalize_string_list(metadata['artists']))
+    if 'composer' in metadata:
+        composers = normalize_string_list(metadata['composer'])
+        if composers:
+            tags.setall('TCOM', [TCOM(encoding=3, text=composers)])
+        else:
+            tags.delall('TCOM')
+    if 'lyricist' in metadata:
+        lyricists = normalize_string_list(metadata['lyricist'])
+        if lyricists:
+            tags.setall('TEXT', [TEXT(encoding=3, text=lyricists)])
+        else:
+            tags.delall('TEXT')
+
+    arrangers = normalize_string_list(metadata['arranger']) if 'arranger' in metadata else None
+    mixers = normalize_string_list(metadata['mixer']) if 'mixer' in metadata else None
+    if arrangers is not None or mixers is not None:
+        _update_id3_tipl(tags, arrangers=arrangers, mixers=mixers)
+
+    if 'language' in metadata:
+        lang = normalize_language(metadata['language'])
+        if lang:
+            tags.setall('TLAN', [TLAN(encoding=3, text=[lang])])
+        else:
+            tags.delall('TLAN')
+    if 'vocalTypeTag' in metadata:
+        vt = normalize_vocal_type_tag(metadata['vocalTypeTag'])
+        _set_id3_txxx(tags, 'VOCAL_TYPE', [vt] if vt else [])
+
+    # 处理封面
+    cover_data = load_cover_data(metadata)
+    if cover_data:
+        try:
+            tags.delall('APIC')
+            tags.add(APIC(
+                encoding=3,
+                mime='image/jpeg',
+                type=3,
+                desc='Cover',
+                data=cover_data
+            ))
+            log_debug("ID3封面更新成功")
+        except Exception as e:
+            log_debug(f"ID3封面更新失败: {str(e)}")
+
+
+def update_mp3_metadata(file_path, metadata):
+    try:
+        audio = MP3(file_path)
+        if audio.tags is None:
+            audio.add_tags()
+        _apply_id3_metadata(audio.tags, metadata)
+        audio.save(v2_version=4)
+        return True
+    except Exception as e:
+        log_debug(f"MP3元数据更新失败: {str(e)}")
+        return False
+
+
+def update_wav_metadata(file_path, metadata):
+    try:
+        audio = WAVE(file_path)
+        if audio.tags is None:
+            audio.add_tags()
+        _apply_id3_metadata(audio.tags, metadata)
+        audio.save()
+        return True
+    except Exception as e:
+        log_debug(f"WAV元数据更新失败: {str(e)}")
         return False
 
 
@@ -191,8 +488,12 @@ def update_metadata(file_path, metadata):
         success = update_flac_metadata(file_path, metadata)
     elif format_type in ['MP4', 'M4A']:
         success = update_mp4_metadata(file_path, metadata)
-    elif format_type in ['OggVorbis', 'OggFLAC']:
-        success = update_ogg_metadata(file_path, metadata)
+    elif format_type in ['OggVorbis', 'OggFLAC', 'OggOpus']:
+        success = update_ogg_metadata(file_path, metadata, format_type)
+    elif format_type == 'MP3':
+        success = update_mp3_metadata(file_path, metadata)
+    elif format_type == 'WAVE':
+        success = update_wav_metadata(file_path, metadata)
     else:
         return False, f"不支持的音频格式: {format_type}"
 
@@ -222,13 +523,10 @@ def main():
     try:
         args = parser.parse_args()
 
-        # 确定元数据来源
         if args.metadata_file:
-            # 从文件加载元数据
             metadata = load_metadata_from_file(args.metadata_file)
             log_debug(f"使用元数据文件: {args.metadata_file}")
         elif args.metadata_source:
-            # 从命令行参数解析元数据JSON
             metadata = json.loads(args.metadata_source)
             log_debug("使用命令行元数据参数")
         else:

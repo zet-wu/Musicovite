@@ -13,10 +13,23 @@ export interface AudioEngineState {
     currentIndex: number;
 }
 
+export interface TrackCredits {
+    composer: string[];
+    lyricist: string[];
+    arranger: string[];
+    mixer: string[];
+}
+
+export type CreditRole = keyof TrackCredits;
+export type VocalType = 'vocal' | 'instrumental' | 'unknown';
+export type VocalTypeOverride = 'vocal' | 'instrumental';
+export type VocalTypeSource = 'manual' | 'tag' | 'language' | 'unknown';
+
 // 音轨元数据
 export interface TrackMetadata {
     title: string;
     artist: string;
+    artists?: string[];
     album: string;
     albumArtist?: string;
     year?: number;
@@ -26,6 +39,11 @@ export interface TrackMetadata {
     sampleRate: number;
     trackNumber?: number;
     diskNumber?: number;
+    credits?: TrackCredits;
+    language?: string;
+    vocalTypeTag?: VocalTypeOverride;
+    vocalType?: VocalType;
+    vocalTypeSource?: VocalTypeSource;
     comment?: string;
     lyrics?: string;
     cover?: {
@@ -67,6 +85,7 @@ export interface CacheData {
     tracks: CacheTrack[];
     playlists: Playlist[];
     ignoredFiles: string[];
+    vocalTypeOverrides?: Record<string, VocalTypeOverride>;
     statistics: {
         totalTracks: number;
         totalSize: number;
