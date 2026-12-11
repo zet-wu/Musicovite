@@ -203,18 +203,23 @@ class Search extends Component {
     private renderScopePopover(): void {
         if (!this.scopePopover) return;
         const activeFields = libraryFilterService.getSearchFields();
+        const checkSvg = '<svg class="m3-check-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>';
         this.scopePopover.innerHTML = `
-            <div class="popover-header">
-                <span>${th('messages:searchScope')}</span>
-                <button type="button" class="popover-reset-btn" data-action="reset-scope">${th('app:reset')}</button>
+            <div class="m3-popover-header">
+                <span class="m3-popover-title">${th('messages:searchScope')}</span>
+                <button type="button" class="m3-text-btn" data-action="reset-scope">${th('app:reset')}</button>
             </div>
-            <div class="popover-options">
-                ${ALL_SEARCH_FIELDS.map(field => `
-                    <label class="popover-check-item">
-                        <input type="checkbox" value="${field}" ${activeFields.includes(field) ? 'checked' : ''}>
-                        <span>${this.escapeHtml(getSearchFieldLabel(field))}</span>
-                    </label>
-                `).join('')}
+            <div class="m3-popover-list">
+                ${ALL_SEARCH_FIELDS.map(field => {
+                    const checked = activeFields.includes(field);
+                    return `
+                        <label class="m3-popover-check-item ${checked ? 'is-checked' : ''}">
+                            <input type="checkbox" class="m3-checkbox-native" value="${field}" ${checked ? 'checked' : ''}>
+                            <span class="m3-checkbox-box" aria-hidden="true">${checkSvg}</span>
+                            <span class="m3-check-label">${this.escapeHtml(getSearchFieldLabel(field))}</span>
+                        </label>
+                    `;
+                }).join('')}
             </div>
         `;
 
@@ -243,33 +248,42 @@ class Search extends Component {
         const languages = libraryFilterService.getAvailableLanguages(this.libraryTracks);
         const hasFilters = libraryFilterService.hasActiveFilters();
 
+        const chipCheckSvg = '<svg class="m3-chip-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>';
         this.filterPopover.innerHTML = `
-            <div class="popover-header">
-                <span>${th('messages:libraryFilter')}</span>
-                <button type="button" class="popover-reset-btn" data-action="reset-filter" ${hasFilters ? '' : 'disabled'}>${th('messages:clearFilters')}</button>
+            <div class="m3-popover-header">
+                <span class="m3-popover-title">${th('messages:libraryFilter')}</span>
+                <button type="button" class="m3-text-btn" data-action="reset-filter" ${hasFilters ? '' : 'disabled'}>${th('messages:clearFilters')}</button>
             </div>
-            <div class="filter-section">
-                <div class="filter-section-title">${th('messages:vocalTypeLabel')}</div>
-                <div class="filter-chip-group">
-                    ${ALL_VOCAL_TYPES.map(type => `
-                        <button type="button" class="filter-chip ${criteria.vocalTypes.includes(type) ? 'active' : ''}" data-vocal-type="${type}">
-                            ${this.escapeHtml(getVocalTypeLabel(type))}
-                        </button>
-                    `).join('')}
+            <div class="m3-popover-section">
+                <div class="m3-popover-section-title">${th('messages:vocalTypeLabel')}</div>
+                <div class="m3-chip-group">
+                    ${ALL_VOCAL_TYPES.map(type => {
+                        const active = criteria.vocalTypes.includes(type);
+                        return `
+                            <button type="button" class="m3-filter-chip ${active ? 'active' : ''}" data-vocal-type="${type}" aria-pressed="${active ? 'true' : 'false'}">
+                                ${active ? chipCheckSvg : ''}
+                                <span>${this.escapeHtml(getVocalTypeLabel(type))}</span>
+                            </button>
+                        `;
+                    }).join('')}
                 </div>
             </div>
-            <div class="filter-section">
-                <div class="filter-section-title">${th('messages:languageLabel')}</div>
+            <div class="m3-popover-section">
+                <div class="m3-popover-section-title">${th('messages:languageLabel')}</div>
                 ${languages.length > 0 ? `
-                    <div class="filter-chip-group filter-language-list">
-                        ${languages.map(lang => `
-                            <button type="button" class="filter-chip ${criteria.languages.includes(lang.code) ? 'active' : ''}" data-language="${this.escapeHtml(lang.code)}">
-                                <span>${this.escapeHtml(lang.label)}</span>
-                                <span class="chip-count">${lang.count}</span>
-                            </button>
-                        `).join('')}
+                    <div class="m3-chip-group m3-language-chip-list">
+                        ${languages.map(lang => {
+                            const active = criteria.languages.includes(lang.code);
+                            return `
+                                <button type="button" class="m3-filter-chip ${active ? 'active' : ''}" data-language="${this.escapeHtml(lang.code)}" aria-pressed="${active ? 'true' : 'false'}">
+                                    ${active ? chipCheckSvg : ''}
+                                    <span>${this.escapeHtml(lang.label)}</span>
+                                    <span class="m3-chip-count">${lang.count}</span>
+                                </button>
+                            `;
+                        }).join('')}
                     </div>
-                ` : `<div class="filter-empty-hint">${th('messages:noLanguageTagsYet')}</div>`}
+                ` : `<div class="m3-popover-empty">${th('messages:noLanguageTagsYet')}</div>`}
             </div>
         `;
 
