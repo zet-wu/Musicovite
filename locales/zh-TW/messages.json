@@ -575,5 +575,6 @@
   "vocalTypeInstrumental": "純音樂",
   "vocalTypeLabel": "人聲 / 純音樂",
   "vocalTypeUnknown": "未分類",
-  "vocalTypeVocal": "人聲"
+  "vocalTypeVocal": "人聲",
+  "languageConstructed": "人造語言"
 }
