@@ -8,14 +8,48 @@ import * as path from 'path';
 import * as crypto from 'crypto';
 import {app} from 'electron';
 import {NetworkFileAdapter} from '../network/NetworkFileAdapter';
+import {normalizeLanguageCode, normalizeVocalTypeTag, resolveVocalType} from '../../utils/metadata';
+import type {
+    TrackCredits,
+    VocalType,
+    VocalTypeOverride,
+    VocalTypeSource
+} from '../../types/global';
+
+export const CURRENT_METADATA_VERSION = 2;
+
+export type LibrarySearchField =
+    | 'title'
+    | 'artist'
+    | 'album'
+    | 'composer'
+    | 'lyricist'
+    | 'arranger'
+    | 'mixer'
+    | 'fileName';
+
+export const DEFAULT_SEARCH_FIELDS: LibrarySearchField[] = [
+    'title',
+    'artist',
+    'album',
+    'fileName'
+];
 
 export interface TrackData {
     title?: string;
     artist?: string;
+    artists?: string[];
     album?: string;
+    albumArtist?: string;
     year?: string | number;
-    genre?: string;
+    genre?: string | string[];
     duration?: number;
+    credits?: TrackCredits;
+    language?: string;
+    vocalTypeTag?: VocalTypeOverride;
+    vocalType?: VocalType;
+    vocalTypeSource?: VocalTypeSource;
+    metadataVersion?: number;
     cover?: { data: any } | null;
 
     [key: string]: any;
@@ -31,7 +65,16 @@ export interface CachedTrack {
     hasCover: boolean;
     title?: string;
     artist?: string;
+    artists?: string[];
     album?: string;
+    albumArtist?: string;
+    credits?: TrackCredits;
+    language?: string;
+    vocalTypeTag?: VocalTypeOverride;
+    vocalType?: VocalType;
+    vocalTypeSource?: VocalTypeSource;
+    vocalTypeOverride?: VocalTypeOverride;
+    metadataVersion?: number;
 
     [key: string]: any;
 }
@@ -59,6 +102,8 @@ export interface GetTracksOptions {
     artistId?: string;
     genre?: string;
     year?: number;
+    language?: string;
+    vocalType?: VocalType;
 }
 
 export interface LibraryIndexClearSummary {
@@ -79,12 +124,13 @@ interface CacheStatistics {
 }
 
 interface CacheData {
-    version: 1;
+    version: 2;
     lastUpdated: number;
     scannedDirectories: string[];
     tracks: CachedTrack[];
     playlists: Playlist[];
     ignoredFiles: string[];
+    vocalTypeOverrides: Record<string, VocalTypeOverride>;
     statistics: CacheStatistics;
 }
 
@@ -109,12 +155,13 @@ interface FileStat {
 }
 
 const defaultCache: CacheData = {
-    version: 1,
+    version: 2,
     lastUpdated: Date.now(),
     scannedDirectories: [],
     tracks: [],
     playlists: [],
     ignoredFiles: [],
+    vocalTypeOverrides: {},
     statistics: {
         totalTracks: 0,
         totalSize: 0,
@@ -123,6 +170,43 @@ const defaultCache: CacheData = {
         scanDuration: 0
     }
 };
+
+function createEmptyCredits(): TrackCredits {
+    return {
+        composer: [],
+        lyricist: [],
+        arranger: [],
+        mixer: []
+    };
+}
+
+function normalizeStringArray(values: unknown): string[] {
+    if (!Array.isArray(values)) return [];
+    const seen = new Set<string>();
+    const result: string[] = [];
+    for (const item of values) {
+        if (typeof item !== 'string') continue;
+        const trimmed = item.trim();
+        if (trimmed && !seen.has(trimmed)) {
+            seen.add(trimmed);
+            result.push(trimmed);
+        }
+    }
+    return result;
+}
+
+function normalizeCredits(credits: unknown): TrackCredits {
+    if (!credits || typeof credits !== 'object') {
+        return createEmptyCredits();
+    }
+    const record = credits as Partial<TrackCredits>;
+    return {
+        composer: normalizeStringArray(record.composer),
+        lyricist: normalizeStringArray(record.lyricist),
+        arranger: normalizeStringArray(record.arranger),
+        mixer: normalizeStringArray(record.mixer)
+    };
+}
 
 export class LibraryCacheManager {
     private cacheFileName = 'music-library-cache.json';
@@ -142,6 +226,7 @@ export class LibraryCacheManager {
             tracks: [],
             playlists: [],
             ignoredFiles: [],
+            vocalTypeOverrides: {},
             statistics: {...defaultCache.statistics}
         };
         this.ensureFavoritesPlaylist();
@@ -151,6 +236,15 @@ export class LibraryCacheManager {
         } else {
             this.cacheFilePath = path.join(app.getPath('userData'), this.cacheFileName);
         }
+    }
+
+    canonicalizePath(filePath: string): string {
+        if (!filePath) return '';
+        if (this.isNetworkPath(filePath)) {
+            return filePath.replace(/\\/g, '/').trim();
+        }
+        const normalized = path.normalize(filePath);
+        return process.platform === 'win32' ? normalized.toLowerCase() : normalized;
     }
 
     generateFileId(filePath: string, stats: FileStat): string {
@@ -189,14 +283,20 @@ export class LibraryCacheManager {
     }
 
     private validateCacheData(data: any): CacheData {
-        if (data?.version !== 1) throw new Error(nativeT('errors:unsupportedLibraryVersion'));
+        if (data?.version !== 1 && data?.version !== 2) {
+            throw new Error(nativeT('errors:unsupportedLibraryVersion'));
+        }
         if (!Array.isArray(data.tracks) || !Array.isArray(data.playlists)
             || !Array.isArray(data.scannedDirectories) || !Array.isArray(data.ignoredFiles)
             || !data.scannedDirectories.every((p: unknown) => typeof p === 'string')
-            || !data.ignoredFiles.every((p: unknown) => typeof p === 'string')) throw new Error(nativeT('errors:invalidLibraryData'));
+            || !data.ignoredFiles.every((p: unknown) => typeof p === 'string')) {
+            throw new Error(nativeT('errors:invalidLibraryData'));
+        }
         for (const track of data.tracks) {
             if (!track || typeof track.fileId !== 'string' || !track.fileId
-                || typeof track.filePath !== 'string' || !track.filePath) throw new Error(nativeT('errors:invalidLibraryTrack'));
+                || typeof track.filePath !== 'string' || !track.filePath) {
+                throw new Error(nativeT('errors:invalidLibraryTrack'));
+            }
         }
         const ids = new Set<string>();
         for (const playlist of data.playlists) {
@@ -209,10 +309,23 @@ export class LibraryCacheManager {
             }
             ids.add(playlist.id);
         }
-        // 描述与时间可缺省，统计从当前索引重算，不影响用户歌单加载。
+
+        const vocalTypeOverrides: Record<string, VocalTypeOverride> = {};
+        if (data.vocalTypeOverrides && typeof data.vocalTypeOverrides === 'object' && !Array.isArray(data.vocalTypeOverrides)) {
+            for (const [key, value] of Object.entries(data.vocalTypeOverrides)) {
+                const normalized = normalizeVocalTypeTag(value);
+                if (typeof key === 'string' && key.trim() && normalized) {
+                    vocalTypeOverrides[this.canonicalizePath(key)] = normalized;
+                }
+            }
+        }
+
+        // 兼容 version 1 -> 2 无损迁移；描述与时间可缺省，统计从当前索引重算，不影响用户歌单加载。
         return {
             ...data,
+            version: 2,
             lastUpdated: Number.isFinite(data.lastUpdated) ? data.lastUpdated : 0,
+            vocalTypeOverrides,
             playlists: data.playlists.map((playlist: Playlist) => ({
                 ...playlist,
                 description: typeof playlist.description === 'string' ? playlist.description : '',
@@ -241,8 +354,6 @@ export class LibraryCacheManager {
     }
 
     private async persistCache(): Promise<void> {
-
-
         this.cache.statistics.totalTracks = this.cache.tracks.length;
         this.cache.statistics.totalPlaylists = this.getUserPlaylists().length;
         this.cache.lastUpdated = Date.now();
@@ -319,11 +430,13 @@ export class LibraryCacheManager {
     ): Promise<{
         valid: CachedTrack[];
         invalid: { track: CachedTrack; reason: string }[];
-        modified: { track: CachedTrack; stats: any }[]
+        modified: { track: CachedTrack; stats: any }[];
+        outdatedMetadata: CachedTrack[];
     }> {
         const validTracks: CachedTrack[] = [];
         const invalidTracks: { track: CachedTrack; reason: string }[] = [];
         const modifiedTracks: { track: CachedTrack; stats: any }[] = [];
+        const outdatedMetadataTracks: CachedTrack[] = [];
         const CONCURRENCY = 20;
         const tracks = this.cache.tracks;
         let completed = 0;
@@ -335,8 +448,12 @@ export class LibraryCacheManager {
             for (let j = 0; j < batch.length; j++) {
                 const track = batch[j];
                 const v = results[j];
-                if (v.valid) validTracks.push(track);
-                else if (v.reason === 'file_modified' || v.reason === 'network_file_modified') {
+                if (v.valid) {
+                    validTracks.push(track);
+                    if (track.metadataVersion !== CURRENT_METADATA_VERSION && v.reason !== 'network_disconnected') {
+                        outdatedMetadataTracks.push(track);
+                    }
+                } else if (v.reason === 'file_modified' || v.reason === 'network_file_modified') {
                     modifiedTracks.push({track, stats: v.stats});
                 } else {
                     invalidTracks.push({track, reason: v.reason!});
@@ -351,7 +468,37 @@ export class LibraryCacheManager {
                 });
             }
         }
-        return {valid: validTracks, invalid: invalidTracks, modified: modifiedTracks};
+        return {
+            valid: validTracks,
+            invalid: invalidTracks,
+            modified: modifiedTracks,
+            outdatedMetadata: outdatedMetadataTracks
+        };
+    }
+
+    /**
+     * 当同一文件路径的 fileId 因标签修改而变化时，迁移所有歌单与收藏中的引用
+     */
+    private migrateTrackFileId(oldFileId: string, newFileId: string): void {
+        if (!oldFileId || !newFileId || oldFileId === newFileId) return;
+        for (const playlist of this.cache.playlists || []) {
+            let changed = false;
+            if (Array.isArray(playlist.trackIds) && playlist.trackIds.includes(oldFileId)) {
+                playlist.trackIds = Array.from(new Set(
+                    playlist.trackIds.map(id => (id === oldFileId ? newFileId : id))
+                ));
+                changed = true;
+            }
+            if (Array.isArray(playlist.manualTrackIds) && playlist.manualTrackIds.includes(oldFileId)) {
+                playlist.manualTrackIds = Array.from(new Set(
+                    playlist.manualTrackIds.map(id => (id === oldFileId ? newFileId : id))
+                ));
+                changed = true;
+            }
+            if (changed) {
+                playlist.updatedAt = Date.now();
+            }
+        }
     }
 
     addTrack(trackData: TrackData, filePath: string, stats: FileStat): CachedTrack | null {
@@ -362,6 +509,13 @@ export class LibraryCacheManager {
         if (this.isNetworkPath(filePath)) lastModified = Math.floor(lastModified / 1000) * 1000;
 
         const {cover, ...trackDataWithoutCover} = trackData;
+        const normalizedLanguage = normalizeLanguageCode(trackDataWithoutCover.language);
+        const normalizedVocalTag = normalizeVocalTypeTag(trackDataWithoutCover.vocalTypeTag);
+        const manualOverride = this.getVocalTypeOverride(filePath);
+        const {vocalType, vocalTypeSource} = resolveVocalType(normalizedVocalTag, normalizedLanguage, manualOverride);
+        const normalizedArtists = normalizeStringArray(trackDataWithoutCover.artists);
+        const displayArtist = typeof trackDataWithoutCover.artist === 'string' ? trackDataWithoutCover.artist : '';
+
         const cacheTrack: CachedTrack = {
             fileId,
             filePath,
@@ -370,12 +524,24 @@ export class LibraryCacheManager {
             lastModified,
             addedToCache: Date.now(),
             ...trackDataWithoutCover,
+            artists: normalizedArtists.length > 0 ? normalizedArtists : (displayArtist ? [displayArtist] : []),
+            credits: normalizeCredits(trackDataWithoutCover.credits),
+            language: normalizedLanguage,
+            vocalTypeTag: normalizedVocalTag,
+            vocalType,
+            vocalTypeSource,
+            ...(manualOverride ? {vocalTypeOverride: manualOverride} : {}),
+            metadataVersion: trackDataWithoutCover.metadataVersion ?? CURRENT_METADATA_VERSION,
             hasCover: !!(cover && (cover as any).data)
         };
 
         const existingIndex = this.cache.tracks.findIndex(t => t.filePath === filePath);
         if (existingIndex !== -1) {
+            const oldFileId = this.cache.tracks[existingIndex].fileId;
             this.cache.tracks[existingIndex] = cacheTrack;
+            if (oldFileId && oldFileId !== fileId) {
+                this.migrateTrackFileId(oldFileId, fileId);
+            }
         } else {
             this.cache.tracks.push(cacheTrack);
             console.log(`➕ LibraryCacheManager: 添加缓存文件 - ${trackData.title}`);
@@ -390,6 +556,50 @@ export class LibraryCacheManager {
             if (t) added.push(t);
         }
         return added;
+    }
+
+    getVocalTypeOverride(filePath: string): VocalTypeOverride | undefined {
+        const key = this.canonicalizePath(filePath);
+        if (!key) return undefined;
+        return this.cache.vocalTypeOverrides?.[key];
+    }
+
+    setVocalTypeOverride(filePath: string, override: VocalTypeOverride | null): CachedTrack | null {
+        const key = this.canonicalizePath(filePath);
+        if (!key) return null;
+        if (!this.cache.vocalTypeOverrides) {
+            this.cache.vocalTypeOverrides = {};
+        }
+
+        const normalized = override ? normalizeVocalTypeTag(override) : undefined;
+        if (normalized) {
+            this.cache.vocalTypeOverrides[key] = normalized;
+        } else {
+            delete this.cache.vocalTypeOverrides[key];
+        }
+
+        const track = this.cache.tracks.find(t => this.canonicalizePath(t.filePath) === key);
+        if (track) {
+            const {vocalType, vocalTypeSource} = resolveVocalType(track.vocalTypeTag, track.language, normalized);
+            track.vocalType = vocalType;
+            track.vocalTypeSource = vocalTypeSource;
+            if (normalized) {
+                track.vocalTypeOverride = normalized;
+            } else {
+                delete track.vocalTypeOverride;
+            }
+        }
+        this.cache.lastUpdated = Date.now();
+        return track ? this.enrichTrack(track) : null;
+    }
+
+    setVocalTypeOverrides(filePaths: string[], override: VocalTypeOverride | null): CachedTrack[] {
+        const updated: CachedTrack[] = [];
+        for (const filePath of filePaths) {
+            const track = this.setVocalTypeOverride(filePath, override);
+            if (track) updated.push(track);
+        }
+        return updated;
     }
 
     removeInvalidTracks(invalidTracks: { track: CachedTrack }[]): number {
@@ -447,7 +657,10 @@ export class LibraryCacheManager {
             this.cache.tracks = [];
             return [];
         }
-        return this.cache.tracks.filter(t => this.parseDriveId(t.filePath) === driveId);
+        const favoriteIds = new Set(this.getFavoritesPlaylist().trackIds);
+        return this.cache.tracks
+            .filter(t => this.parseDriveId(t.filePath) === driveId)
+            .map(track => this.enrichTrack(track, favoriteIds));
     }
 
     removeTracksByDrive(driveId: string): number {
@@ -508,18 +721,39 @@ export class LibraryCacheManager {
         };
 
         this.cache = {
-            version: 1,
+            version: 2,
             lastUpdated: Date.now(),
             scannedDirectories: [],
             tracks: [],
             playlists: this.cache.playlists || [],
             ignoredFiles: this.cache.ignoredFiles || [],
+            vocalTypeOverrides: this.cache.vocalTypeOverrides || {},
             statistics: {totalTracks: 0, totalSize: 0, totalPlaylists: 0, lastScanTime: 0, scanDuration: 0}
         };
         await this.saveCache();
         return summary;
     }
 
+    private enrichTrack(track: CachedTrack, favoriteIds?: Set<string>): CachedTrack {
+        const manualOverride = this.getVocalTypeOverride(track.filePath);
+        const normalizedLanguage = normalizeLanguageCode(track.language);
+        const normalizedVocalTag = normalizeVocalTypeTag(track.vocalTypeTag);
+        const {vocalType, vocalTypeSource} = resolveVocalType(normalizedVocalTag, normalizedLanguage, manualOverride);
+        const normalizedArtists = normalizeStringArray(track.artists);
+        const displayArtist = typeof track.artist === 'string' ? track.artist : '';
+
+        return {
+            ...track,
+            artists: normalizedArtists.length > 0 ? normalizedArtists : (displayArtist ? [displayArtist] : []),
+            credits: normalizeCredits(track.credits),
+            language: normalizedLanguage,
+            vocalTypeTag: normalizedVocalTag,
+            vocalType,
+            vocalTypeSource,
+            ...(manualOverride ? {vocalTypeOverride: manualOverride} : {vocalTypeOverride: undefined}),
+            ...(favoriteIds ? {favorite: favoriteIds.has(track.fileId)} : {})
+        };
+    }
 
     getAllTracks(): CachedTrack[] {
         return this.cache.tracks;
@@ -528,26 +762,60 @@ export class LibraryCacheManager {
     getTracks(options: GetTracksOptions = {}): CachedTrack[] {
         const favoriteIds = new Set(this.getFavoritesPlaylist().trackIds);
         return this.cache.tracks
-            .map((track) => ({
-                ...track,
-                favorite: favoriteIds.has(track.fileId)
-            }))
+            .map((track) => this.enrichTrack(track, favoriteIds))
             .filter((track) => {
                 if (options.favorite !== undefined && track.favorite !== options.favorite) return false;
                 if (options.albumId !== undefined && (track as any).albumId !== options.albumId) return false;
                 if (options.artistId !== undefined && (track as any).artistId !== options.artistId) return false;
                 if (options.genre !== undefined && (track as any).genre !== options.genre) return false;
                 if (options.year !== undefined && (track as any).year !== options.year) return false;
+                if (options.language !== undefined && track.language !== normalizeLanguageCode(options.language)) return false;
+                if (options.vocalType !== undefined && track.vocalType !== options.vocalType) return false;
                 return true;
             });
     }
 
-    updateTrackInCache(filePath: string, updatedData: Partial<CachedTrack>): boolean {
+    updateTrackInCache(filePath: string, updatedData: Partial<CachedTrack>, newStats?: FileStat): boolean {
         const idx = this.cache.tracks.findIndex(t => t.filePath === filePath);
         if (idx === -1) return false;
         const track = this.cache.tracks[idx];
+        const oldFileId = track.fileId;
         Object.assign(track, updatedData);
-        if (updatedData.lastModified !== undefined) {
+
+        if (updatedData.artists !== undefined) {
+            const normalizedArtists = normalizeStringArray(updatedData.artists);
+            track.artists = normalizedArtists.length > 0
+                ? normalizedArtists
+                : (track.artist ? [track.artist] : []);
+        } else if (updatedData.artist !== undefined && (!Array.isArray(track.artists) || track.artists.length === 0)) {
+            track.artists = updatedData.artist ? [updatedData.artist] : [];
+        }
+        if (updatedData.credits !== undefined) {
+            track.credits = normalizeCredits(updatedData.credits);
+        }
+        if (updatedData.language !== undefined) {
+            track.language = normalizeLanguageCode(updatedData.language);
+        }
+        if (updatedData.vocalTypeTag !== undefined) {
+            track.vocalTypeTag = normalizeVocalTypeTag(updatedData.vocalTypeTag);
+        }
+
+        const manualOverride = this.getVocalTypeOverride(filePath);
+        const {vocalType, vocalTypeSource} = resolveVocalType(track.vocalTypeTag, track.language, manualOverride);
+        track.vocalType = vocalType;
+        track.vocalTypeSource = vocalTypeSource;
+
+        if (newStats) {
+            const newFileId = this.generateFileId(filePath, newStats);
+            track.fileId = newFileId;
+            track.fileSize = newStats.size;
+            track.lastModified = this.isNetworkPath(filePath)
+                ? Math.floor(newStats.mtime.getTime() / 1000) * 1000
+                : newStats.mtime.getTime();
+            if (oldFileId && oldFileId !== newFileId) {
+                this.migrateTrackFileId(oldFileId, newFileId);
+            }
+        } else if (updatedData.lastModified !== undefined) {
             track.lastModified = this.isNetworkPath(filePath)
                 ? Math.floor(updatedData.lastModified / 1000) * 1000
                 : updatedData.lastModified;
@@ -558,16 +826,28 @@ export class LibraryCacheManager {
         return true;
     }
 
-    searchTracks(query: string): CachedTrack[] {
+    searchTracks(query: string, fields?: LibrarySearchField[]): CachedTrack[] {
         const tracks = this.getTracks();
         if (!query?.trim()) return tracks;
-        const term = query.toLowerCase();
-        return tracks.filter(t =>
-            t.title?.toLowerCase().includes(term) ||
-            t.artist?.toLowerCase().includes(term) ||
-            t.album?.toLowerCase().includes(term) ||
-            t.fileName?.toLowerCase().includes(term)
-        );
+        const term = query.trim().toLowerCase();
+        const activeFields = Array.isArray(fields) && fields.length > 0
+            ? new Set(fields)
+            : new Set<LibrarySearchField>(DEFAULT_SEARCH_FIELDS);
+
+        return tracks.filter(t => {
+            if (activeFields.has('title') && t.title?.toLowerCase().includes(term)) return true;
+            if (activeFields.has('artist')) {
+                if (t.artist?.toLowerCase().includes(term)) return true;
+                if (Array.isArray(t.artists) && t.artists.some(a => a.toLowerCase().includes(term))) return true;
+            }
+            if (activeFields.has('album') && t.album?.toLowerCase().includes(term)) return true;
+            if (activeFields.has('fileName') && t.fileName?.toLowerCase().includes(term)) return true;
+            if (activeFields.has('composer') && t.credits?.composer?.some(c => c.toLowerCase().includes(term))) return true;
+            if (activeFields.has('lyricist') && t.credits?.lyricist?.some(c => c.toLowerCase().includes(term))) return true;
+            if (activeFields.has('arranger') && t.credits?.arranger?.some(c => c.toLowerCase().includes(term))) return true;
+            if (activeFields.has('mixer') && t.credits?.mixer?.some(c => c.toLowerCase().includes(term))) return true;
+            return false;
+        });
     }
 
     updateStatistics(stats: Partial<CacheStatistics>): void {
@@ -579,11 +859,13 @@ export class LibraryCacheManager {
     }
 
     getTrackByFileId(fileId: string): CachedTrack | undefined {
-        return this.cache.tracks.find(t => t.fileId === fileId);
+        const track = this.cache.tracks.find(t => t.fileId === fileId);
+        return track ? this.enrichTrack(track) : undefined;
     }
 
     getTrackByPath(filePath: string): CachedTrack | undefined {
-        return this.cache.tracks.find(t => t.filePath === filePath);
+        const track = this.cache.tracks.find(t => t.filePath === filePath);
+        return track ? this.enrichTrack(track) : undefined;
     }
 
     // 歌单管理
@@ -698,7 +980,6 @@ export class LibraryCacheManager {
     getPlaylistById(playlistId: string): Playlist | undefined {
         return this.cache.playlists?.find(p => p.id === playlistId);
     }
-
 
     getAllPlaylists(): ResolvedPlaylist[] {
         const availableTracks = new Map(this.cache.tracks.map(track => [track.fileId, track]));

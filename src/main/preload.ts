@@ -235,13 +235,15 @@ contextBridge.exposeInMainWorld('electronAPI', {
         getPlaylists: () => ipcRenderer.invoke('library:getPlaylists'),
 
         // Search
-        search: (query: string) => ipcRenderer.invoke('library:search', query),
+        search: (query: string, fields?: string[]) => ipcRenderer.invoke('library:search', query, fields),
 
         // Metadata
         getTrackMetadata: (filePath: string) => ipcRenderer.invoke('library:getTrackMetadata', filePath),
         getTrackCover: (filePath: string) => ipcRenderer.invoke('library:getTrackCover', filePath),
         getTrackPlaybackMetadata: (filePath: string) => ipcRenderer.invoke('library:getTrackPlaybackMetadata', filePath),
         updateTrackMetadata: (data: {filePath: string; [key: string]: unknown}) => ipcRenderer.invoke('library:updateTrackMetadata', data),
+        setVocalTypeOverrides: (filePaths: string[], override: 'vocal' | 'instrumental' | null) =>
+            ipcRenderer.invoke('library:setVocalTypeOverrides', filePaths, override),
 
         // Playlists
         createPlaylist: (name: string, description: string) => ipcRenderer.invoke('library:createPlaylist', name, description),
