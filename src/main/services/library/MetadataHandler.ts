@@ -227,6 +227,20 @@ export class MetadataHandler {
     }
 
     private async updateWithNodeID3(filePath: string, metadata: MetadataInput): Promise<MetadataResult> {
+        const hasExtendedFields = (
+            metadata.artists !== undefined ||
+            metadata.arranger !== undefined ||
+            metadata.mixer !== undefined ||
+            metadata.vocalTypeTag !== undefined
+        );
+        if (hasExtendedFields) {
+            return {
+                success: false,
+                error: '当前环境缺少 Python/Mutagen，无法写入演唱者列表、编曲、混音或人声/纯音乐标签',
+                errorType: 'mutagen_required'
+            };
+        }
+
         try {
             const NodeID3 = require('node-id3');
             const tags: any = {};

@@ -27,6 +27,7 @@ try:
     from mutagen.wave import WAVE
     from mutagen.id3 import (
         APIC,
+        IPLS,
         TALB,
         TCOM,
         TCON,
@@ -202,18 +203,18 @@ def update_flac_metadata(file_path, metadata):
 
 
 def _set_mp4_freeform(audio, key, values, alias_keys=None):
-    """写入或清除 MP4 FreeForm 自定义原子"""
+    """大小写不敏感地写入或清除 MP4 FreeForm 自定义原子及其别名"""
+    target_lowers = {key.lower()}
     if alias_keys:
-        for alias in alias_keys:
-            if alias != key and alias in audio:
-                del audio[alias]
+        target_lowers.update(alias.lower() for alias in alias_keys)
+    for existing_key in list(audio.keys()):
+        if existing_key.lower() in target_lowers and (not values or existing_key != key):
+            del audio[existing_key]
     if values:
         audio[key] = [
             MP4FreeForm(v.encode('utf-8'), dataformat=AtomDataType.UTF8)
             for v in values
         ]
-    elif key in audio:
-        del audio[key]
 
 
 def update_mp4_metadata(file_path, metadata):
@@ -259,6 +260,7 @@ def update_mp4_metadata(file_path, metadata):
                 audio['\xa9wrt'] = composers
             elif '\xa9wrt' in audio:
                 del audio['\xa9wrt']
+            _set_mp4_freeform(audio, '----:com.apple.iTunes:COMPOSER', [])
         if 'lyricist' in metadata:
             _set_mp4_freeform(
                 audio,
@@ -375,6 +377,23 @@ def _update_id3_tipl(tags, arrangers=None, mixers=None):
     else:
         tags.delall('TIPL')
 
+    # 同步清理旧版 ID3v2.3 IPLS 中对应的 arranger/mix 角色，防止回读残留旧值
+    if 'IPLS' in tags:
+        remaining_ipls = []
+        for pair in list(tags['IPLS'].people):
+            if not isinstance(pair, (list, tuple)) or len(pair) < 2:
+                continue
+            role_lower = str(pair[0]).strip().lower()
+            if arrangers is not None and role_lower == 'arranger':
+                continue
+            if mixers is not None and role_lower in ('mix', 'mixer'):
+                continue
+            remaining_ipls.append((str(pair[0]), str(pair[1])))
+        if remaining_ipls:
+            tags.setall('IPLS', [IPLS(encoding=3, people=remaining_ipls)])
+        else:
+            tags.delall('IPLS')
+
 
 def _apply_id3_metadata(tags, metadata):
     """通用 ID3v2.4 写入逻辑（适用于 MP3 与 WAV）"""
@@ -410,17 +429,23 @@ def _apply_id3_metadata(tags, metadata):
             tags.setall('TCOM', [TCOM(encoding=3, text=composers)])
         else:
             tags.delall('TCOM')
+        _set_id3_txxx(tags, 'COMPOSER', [])
     if 'lyricist' in metadata:
         lyricists = normalize_string_list(metadata['lyricist'])
         if lyricists:
             tags.setall('TEXT', [TEXT(encoding=3, text=lyricists)])
         else:
             tags.delall('TEXT')
+        _set_id3_txxx(tags, 'LYRICIST', [])
 
     arrangers = normalize_string_list(metadata['arranger']) if 'arranger' in metadata else None
     mixers = normalize_string_list(metadata['mixer']) if 'mixer' in metadata else None
     if arrangers is not None or mixers is not None:
         _update_id3_tipl(tags, arrangers=arrangers, mixers=mixers)
+    if arrangers is not None:
+        _set_id3_txxx(tags, 'ARRANGER', [])
+    if mixers is not None:
+        _set_id3_txxx(tags, 'MIXER', [])
 
     if 'language' in metadata:
         lang = normalize_language(metadata['language'])
@@ -428,6 +453,7 @@ def _apply_id3_metadata(tags, metadata):
             tags.setall('TLAN', [TLAN(encoding=3, text=[lang])])
         else:
             tags.delall('TLAN')
+        _set_id3_txxx(tags, 'LANGUAGE', [])
     if 'vocalTypeTag' in metadata:
         vt = normalize_vocal_type_tag(metadata['vocalTypeTag'])
         _set_id3_txxx(tags, 'VOCAL_TYPE', [vt] if vt else [])

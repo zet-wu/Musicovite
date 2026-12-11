@@ -9,7 +9,9 @@ vi.mock('electron', () => ({
     }
 }));
 
-import {LibraryCacheManager} from '../../../main/services/library/LibraryCacheManager';
+import {CURRENT_METADATA_VERSION, LibraryCacheManager} from '../../../main/services/library/LibraryCacheManager';
+import {assertReadableAudioFilePath} from '../../../main/utils/audioFileSecurity';
+import {MetadataHandler} from '../../../main/services/library/MetadataHandler';
 
 const tempDirs = [];
 
@@ -173,5 +175,72 @@ describe('LibraryCacheManager v2 扩展元数据与覆写持久化', () => {
         expect(manager.searchTracks('藤間仁', ['arranger'])).toHaveLength(1);
         expect(manager.searchTracks('藤間仁', ['title'])).toHaveLength(0);
         expect(manager.searchTracks('近藤久芳', ['mixer'])).toHaveLength(1);
+    });
+
+    it('升级 metadataVersion 后不再重复判定为待升级，且能清空被外部删除的 year/genre 字段', async () => {
+        const dir = createTempDir();
+        const manager = new LibraryCacheManager();
+        manager.cacheFilePath = path.join(dir, 'music-library-cache.json');
+        const audioFile = path.join(dir, 'legacy.opus');
+        fs.writeFileSync(audioFile, 'opus-bytes');
+        const stats = fs.statSync(audioFile);
+
+        manager.addTrack({
+            filePath: audioFile,
+            fileName: 'legacy.opus',
+            title: 'Old Title',
+            artist: 'Old Artist',
+            album: 'Old Album',
+            year: 2020,
+            genre: 'Pop',
+            duration: 180,
+            metadataVersion: 1
+        }, audioFile, stats);
+
+        const firstValidation = await manager.validateCachedTracks();
+        expect(firstValidation.outdatedMetadata).toHaveLength(1);
+
+        manager.updateTrackInCache(audioFile, {
+            title: 'legacy',
+            artist: '未知艺术家',
+            album: '未知专辑',
+            year: undefined,
+            genre: undefined,
+            metadataVersion: CURRENT_METADATA_VERSION
+        }, stats);
+
+        const upgraded = manager.getTrackByPath(audioFile);
+        expect(upgraded.metadataVersion).toBe(CURRENT_METADATA_VERSION);
+        expect(upgraded.year).toBeUndefined();
+        expect(upgraded.genre).toBeUndefined();
+        expect(upgraded.album).toBe('未知专辑');
+
+        const secondValidation = await manager.validateCachedTracks();
+        expect(secondValidation.outdatedMetadata).toHaveLength(0);
+
+        // .opus 文件应通过音频安全白名单校验
+        expect(() => assertReadableAudioFilePath(audioFile)).not.toThrow();
+    });
+
+    it('缺少 Python/Mutagen 时，MP3 写入扩展标签应明确报错而不是静默忽略', async () => {
+        const dir = createTempDir();
+        const mp3File = path.join(dir, 'track.mp3');
+        fs.writeFileSync(mp3File, 'fake-mp3');
+
+        const handler = new MetadataHandler();
+        handler.initialized = true;
+        handler.pythonPath = null;
+        handler.useExecutable = false;
+        handler.scriptAvailable = false;
+
+        const res = await handler.updateMetadata(mp3File, {
+            title: 'Song',
+            artists: ['A', 'B'],
+            arranger: ['Arr'],
+            vocalTypeTag: 'vocal'
+        });
+
+        expect(res.success).toBe(false);
+        expect(res.errorType).toBe('mutagen_required');
     });
 });
