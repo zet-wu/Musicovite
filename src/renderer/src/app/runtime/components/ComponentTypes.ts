@@ -2,6 +2,7 @@ import type {PlayMode} from '@api/types/playback';
 import type {Track} from '@api/types/track';
 import type {AlbumsPage} from '@ui/pages/AlbumsPage';
 import type {ArtistsPage} from '@ui/pages/ArtistsPage';
+import type {CreatorsPage} from '@ui/pages/CreatorsPage';
 import type {HomePage} from '@ui/pages/HomePage';
 import type {FolderSourcesPage} from '@ui/pages/FolderSourcesPage';
 import type {NetworkDriveDetailPage} from '@ui/pages/NetworkDriveDetailPage';
@@ -55,6 +56,7 @@ export interface ComponentRegistryMap {
     folderSourcesPage: FolderSourcesPage;
     recentPage: RecentPage | null;
     artistsPage: ArtistsPage | null;
+    creatorsPage: CreatorsPage | null;
     albumsPage: AlbumsPage | null;
     statisticsPage: StatisticsPage | null;
     networkDiskModal: NetworkDiskModal | null;

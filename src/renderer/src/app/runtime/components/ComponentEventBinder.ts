@@ -159,6 +159,9 @@ export class ComponentEventBinder {
                 updateArtistsPageButtonVisibility: (enabled) => {
                     this.ui.content.updateArtistsPageButtonVisibility(enabled);
                 },
+                updateCreatorsPageButtonVisibility: (enabled) => {
+                    this.ui.content.updateCreatorsPageButtonVisibility(enabled);
+                },
                 updateAlbumsPageButtonVisibility: (enabled) => {
                     this.ui.content.updateAlbumsPageButtonVisibility(enabled);
                 },

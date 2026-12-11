@@ -28,6 +28,9 @@ export class PageComponentBindings {
         if (components.artistsPage) {
             this.setupSingleComponentEvents('artistsPage');
         }
+        if (components.creatorsPage) {
+            this.setupSingleComponentEvents('creatorsPage');
+        }
 
         if (components.albumsPage) {
             this.setupSingleComponentEvents('albumsPage');
@@ -114,6 +117,43 @@ export class PageComponentBindings {
                         content.showContextMenu(x, y, track, index, selectedTracks, selectedTrackItems, sourceTracks);
                     });
                     components.artistsPage.on('collectionRightClick', (tracks: Track[], x: number, y: number) => {
+                        content.showCollectionContextMenu(x, y, tracks);
+                    });
+                }
+                break;
+
+            case 'creatorsPage':
+                if (components.creatorsPage) {
+                    components.creatorsPage.on('trackPlayed', async (
+                        track: Track,
+                        index: number,
+                        tracks?: Track[]
+                    ) => {
+                        if (tracks?.length) {
+                            await app.playTrackFromPlaylist(track, index, tracks);
+                            return;
+                        }
+                        await app.handleTrackPlayed(track, index);
+                    });
+
+                    components.creatorsPage.on('playAllTracks', async (tracks: Track[]) => {
+                        await app.handlePlayAllTracks(tracks);
+                    });
+                    components.creatorsPage.on('appendAllTracks', async (tracks: Track[]) => {
+                        await app.addTracksToQueue(tracks);
+                    });
+                    components.creatorsPage.on('trackRightClick', (
+                        track: Track,
+                        index: number,
+                        x: number,
+                        y: number,
+                        selectedTracks: Set<number>,
+                        selectedTrackItems: Track[],
+                        sourceTracks: Track[]
+                    ) => {
+                        content.showContextMenu(x, y, track, index, selectedTracks, selectedTrackItems, sourceTracks);
+                    });
+                    components.creatorsPage.on('collectionRightClick', (tracks: Track[], x: number, y: number) => {
                         content.showCollectionContextMenu(x, y, tracks);
                     });
                 }

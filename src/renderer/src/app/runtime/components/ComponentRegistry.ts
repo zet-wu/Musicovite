@@ -1,5 +1,6 @@
 import {AlbumsPage} from "@ui/pages/AlbumsPage";
 import {ArtistsPage} from "@ui/pages/ArtistsPage";
+import {CreatorsPage} from "@ui/pages/CreatorsPage";
 import {HomePage} from "@ui/pages/HomePage";
 import {FolderSourcesPage} from "@ui/pages/FolderSourcesPage";
 import {NetworkDriveDetailPage} from "@ui/pages/NetworkDriveDetailPage";
@@ -43,6 +44,7 @@ interface ComponentRegistryOptions {
 type OnDemandComponentName =
     | 'recentPage'
     | 'artistsPage'
+    | 'creatorsPage'
     | 'albumsPage'
     | 'statisticsPage'
     | 'networkDiskModal';
@@ -122,6 +124,13 @@ export class ComponentRegistry {
             this.components.artistsPage = null;
         }
 
+        const creatorsPageEnabled = getSetting('creatorsPage', true);
+        if (creatorsPageEnabled) {
+            this.components.creatorsPage = new CreatorsPage(this.mount('creators'), this.mainContentScroll);
+        } else {
+            this.components.creatorsPage = null;
+        }
+
         const albumsPageEnabled = getSetting('albumsPage', true);
         if (albumsPageEnabled) {
             this.components.albumsPage = new AlbumsPage(this.mount('albums'), this.mainContentScroll);
@@ -156,6 +165,12 @@ export class ComponentRegistry {
                 if (!this.components.artistsPage) {
                     this.components.artistsPage = new ArtistsPage(this.mount('artists'), this.mainContentScroll);
                     this.setupComponentEvents('artistsPage');
+                }
+                break;
+            case 'creatorsPage':
+                if (!this.components.creatorsPage) {
+                    this.components.creatorsPage = new CreatorsPage(this.mount('creators'), this.mainContentScroll);
+                    this.setupComponentEvents('creatorsPage');
                 }
                 break;
             case 'albumsPage':
@@ -195,6 +210,13 @@ export class ComponentRegistry {
                     this.components.artistsPage.destroy();
                     this.components.artistsPage = null;
                     this.contentMounts.release('artists');
+                }
+                break;
+            case 'creatorsPage':
+                if (this.components.creatorsPage) {
+                    this.components.creatorsPage.destroy();
+                    this.components.creatorsPage = null;
+                    this.contentMounts.release('creators');
                 }
                 break;
             case 'albumsPage':

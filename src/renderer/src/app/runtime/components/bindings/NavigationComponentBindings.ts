@@ -12,6 +12,14 @@ export function bindNavigationComponentEvents({
         await app.handleSearchQuery(query);
     });
 
+    components.search.on('searchScopeChanged', async () => {
+        await app.handleSearchScopeChanged();
+    });
+
+    components.search.on('filterChanged', async () => {
+        await app.handleLibraryFilterChanged();
+    });
+
     components.navigation.on('viewChanged', async (view: AppView) => {
         await app.handleViewChange(view);
     });
