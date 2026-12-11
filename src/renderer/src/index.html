@@ -42,36 +42,33 @@
                 </div>
 
                 <div class="navbar-center">
-                    <div class="search-bar-wrapper">
+                    <div class="search-bar-wrapper m3-search-bar">
                         <div class="search-popover-anchor" id="search-scope-anchor">
-                            <button type="button" class="navbar-tool-btn" id="search-scope-btn"
+                            <button type="button" class="navbar-tool-btn m3-search-action-btn" id="search-scope-btn"
                                     title="搜索范围" data-i18n-title="messages:searchScope"
                                     aria-label="搜索范围" data-i18n-aria-label="messages:searchScope"
                                     aria-expanded="false">
                                 <svg class="icon" viewBox="0 0 24 24">
-                                    <path d="M3,6H21V8H3V6M3,11H15V13H3V11M3,16H9V18H3V16Z"/>
+                                    <path d="M7 9H2V7h5v2zm0 3H2v2h5v-2zm13.59 7-3.83-3.83c-.8.52-1.74.83-2.76.83-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5c0 1.02-.31 1.96-.83 2.75L22 17.59 20.59 19zM17 11c0-1.65-1.35-3-3-3s-3 1.35-3 3 1.35 3 3 3 3-1.35 3-3zM2 19h10v-2H2v2z"/>
                                 </svg>
                                 <span class="tool-badge" id="search-scope-badge" hidden></span>
                             </button>
-                            <div class="navbar-popover search-scope-popover" id="search-scope-popover" hidden></div>
+                            <div class="navbar-popover search-scope-popover m3-popover" id="search-scope-popover" hidden></div>
                         </div>
                         <div class="search-container">
                             <input type="text" id="search-input" placeholder="搜索..." class="search-input" data-i18n-placeholder="app:search">
-                            <svg class="search-icon" viewBox="0 0 24 24">
-                                <path d="M15.5 14h-.79l-.28-.27C15.41 12.59 16 11.11 16 9.5 16 5.91 13.09 3 9.5 3S3 5.91 3 9.5 5.91 16 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/>
-                            </svg>
                         </div>
                         <div class="search-popover-anchor" id="library-filter-anchor">
-                            <button type="button" class="navbar-tool-btn" id="library-filter-btn"
+                            <button type="button" class="navbar-tool-btn m3-search-action-btn" id="library-filter-btn"
                                     title="曲库筛选" data-i18n-title="messages:libraryFilter"
                                     aria-label="曲库筛选" data-i18n-aria-label="messages:libraryFilter"
                                     aria-expanded="false">
                                 <svg class="icon" viewBox="0 0 24 24">
-                                    <path d="M14,12V19.88C14.04,20.18 13.94,20.5 13.71,20.71C13.32,21.1 12.69,21.1 12.3,20.71L10.29,18.7C10.06,18.47 9.96,18.16 10,17.87V12H9.97L4.21,4.62C3.87,4.19 3.95,3.56 4.38,3.22C4.57,3.08 4.78,3 5,3V3H19V3C19.22,3 19.43,3.08 19.62,3.22C20.05,3.56 20.13,4.19 19.79,4.62L14.03,12H14Z"/>
+                                    <path d="M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z"/>
                                 </svg>
                                 <span class="tool-badge" id="library-filter-badge" hidden></span>
                             </button>
-                            <div class="navbar-popover library-filter-popover" id="library-filter-popover" hidden></div>
+                            <div class="navbar-popover library-filter-popover m3-popover" id="library-filter-popover" hidden></div>
                         </div>
                     </div>
                 </div>
@@ -385,25 +382,6 @@
                     <path d="M12 3V13.55A4 4 0 1 0 14 17V7H19V3H12Z"/>
                 </svg>
                 <span data-i18n="app:chooseLyrics">选择歌词...</span>
-            </div>
-            <div class="context-menu-divider" id="context-vocal-divider"></div>
-            <div class="context-menu-item" id="context-mark-vocal">
-                <svg class="icon" viewBox="0 0 24 24">
-                    <path d="M12,2A3,3 0 0,1 15,5V11A3,3 0 0,1 12,14A3,3 0 0,1 9,11V5A3,3 0 0,1 12,2M19,11C19,14.53 16.39,17.44 13,17.93V21H11V17.93C7.61,17.44 5,14.53 5,11H7A5,5 0 0,0 12,16A5,5 0 0,0 17,11H19Z"/>
-                </svg>
-                <span data-i18n="app:markAsVocal">标记为人声</span>
-            </div>
-            <div class="context-menu-item" id="context-mark-instrumental">
-                <svg class="icon" viewBox="0 0 24 24">
-                    <path d="M12,3V13.55C11.41,13.21 10.73,13 10,13A4,4 0 0,0 6,17A4,4 0 0,0 10,21A4,4 0 0,0 14,17V7H18V3H12Z"/>
-                </svg>
-                <span data-i18n="app:markAsInstrumental">标记为纯音乐</span>
-            </div>
-            <div class="context-menu-item" id="context-clear-vocal-override">
-                <svg class="icon" viewBox="0 0 24 24">
-                    <path d="M17.65,6.35C16.2,4.9 14.21,4 12,4A8,8 0 0,0 4,12A8,8 0 0,0 12,20C15.73,20 18.84,17.45 19.73,14H17.65C16.83,16.33 14.61,18 12,18A6,6 0 0,1 6,12A6,6 0 0,1 12,6C13.66,6 15.14,6.69 16.22,7.78L13,11H20V4L17.65,6.35Z"/>
-                </svg>
-                <span data-i18n="app:restoreAutoVocalType">恢复自动判定</span>
             </div>
             <div class="context-menu-divider"></div>
             <div class="context-menu-item" id="context-edit-info">
@@ -1542,12 +1520,12 @@
                         </div>
 
                         <div class="form-group">
-                            <label for="edit-track-artists-input" class="form-label" data-i18n="app:normalizedArtists">归一化演唱者（ARTISTS）</label>
+                            <label for="edit-track-artists-input" class="form-label" data-i18n="app:normalizedArtists">演唱者列表</label>
                             <div class="tag-chip-editor" id="edit-track-artists-editor" data-field="artists">
                                 <div class="tag-chip-list" id="edit-track-artists-list"></div>
                                 <input type="text" id="edit-track-artists-input" class="tag-chip-input" placeholder="输入后按 Enter 添加" data-i18n-placeholder="app:enterTagAndPressEnter">
                             </div>
-                            <div class="form-hint" data-i18n="app:normalizedArtistsHint">用于“星河”聚合与搜索，留空时自动回退至上方展示用艺术家字段。</div>
+                            <div class="form-hint" data-i18n="app:normalizedArtistsHint">用于“星河”聚合与搜索，留空时回退至上方艺术家字段。</div>
                         </div>
 
                         <div class="form-grid-two-col">
@@ -1592,23 +1570,15 @@
                             </div>
 
                             <div class="form-group">
-                                <label for="edit-track-vocal-tag" class="form-label" data-i18n="app:vocalTypeFileTag">文件标签（VOCAL_TYPE）</label>
+                                <label for="edit-track-vocal-tag" class="form-label" data-i18n="app:vocalTypeFileTag">人声 / 纯音乐</label>
                                 <select id="edit-track-vocal-tag" class="form-input form-select">
-                                    <option value="" data-i18n="app:vocalTagUnset">未设置</option>
+                                    <option value="" data-i18n="app:vocalTagUnset">自动判定</option>
                                     <option value="vocal" data-i18n="app:vocalTypeVocal">人声</option>
                                     <option value="instrumental" data-i18n="app:vocalTypeInstrumental">纯音乐</option>
                                 </select>
                             </div>
                         </div>
 
-                        <div class="form-group">
-                            <label for="edit-track-vocal-override" class="form-label" data-i18n="app:vocalTypeLocalOverride">本地覆写（不修改音频文件）</label>
-                            <select id="edit-track-vocal-override" class="form-input form-select">
-                                <option value="" data-i18n="app:vocalOverrideAuto">自动判定（按标签与语言规则）</option>
-                                <option value="vocal" data-i18n="app:vocalOverrideForceVocal">强制为人声</option>
-                                <option value="instrumental" data-i18n="app:vocalOverrideForceInstrumental">强制为纯音乐</option>
-                            </select>
-                        </div>
                     </div>
                 </div>
                 <div class="modal-footer">
