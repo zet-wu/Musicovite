@@ -142,11 +142,20 @@ export class RecentPlaybackHistoryService {
             }));
     }
 
+    private getNormalizedTrackArtists(track: Track): string[] {
+        if (Array.isArray(track.artists) && track.artists.length > 0) {
+            const list = track.artists.map(item => String(item || '').trim()).filter(Boolean);
+            if (list.length > 0) return list;
+        }
+        const fallback = String(track.artist || '').trim();
+        return fallback ? [fallback] : [];
+    }
+
     getMostPlayedArtist(playCountStats: PlayCountStats): string {
         const artistCounts: Record<string, number> = {};
         Object.values(playCountStats).forEach(({track, playCount}) => {
-            if (track.artist) {
-                artistCounts[track.artist] = (artistCounts[track.artist] || 0) + playCount;
+            for (const name of this.getNormalizedTrackArtists(track)) {
+                artistCounts[name] = (artistCounts[name] || 0) + playCount;
             }
         });
 
@@ -155,7 +164,13 @@ export class RecentPlaybackHistoryService {
     }
 
     getUniqueArtists(tracks: Track[]): string[] {
-        return Array.from(new Set(tracks.map(track => track.artist).filter(Boolean)));
+        const set = new Set<string>();
+        for (const track of tracks) {
+            for (const name of this.getNormalizedTrackArtists(track)) {
+                set.add(name);
+            }
+        }
+        return Array.from(set);
     }
 
     getUniqueAlbums(tracks: Track[]): string[] {

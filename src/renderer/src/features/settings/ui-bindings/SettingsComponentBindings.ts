@@ -15,6 +15,7 @@ interface SettingsBindingUI {
     updateStatisticsButtonVisibility(enabled: boolean): void;
     updateRecentPlayButtonVisibility(enabled: boolean): void;
     updateArtistsPageButtonVisibility(enabled: boolean): void;
+    updateCreatorsPageButtonVisibility(enabled: boolean): void;
     updateAlbumsPageButtonVisibility(enabled: boolean): void;
     navigateToFolders(): void;
 }
@@ -108,6 +109,16 @@ export function bindSettingsComponentEvents({
             app.initializeComponent('artistsPage');
         } else {
             app.destroyComponent('artistsPage');
+        }
+    });
+
+    components.settings.on('creatorsPageEnabled', (enabled: boolean) => {
+        ui.updateCreatorsPageButtonVisibility(enabled);
+
+        if (enabled) {
+            app.initializeComponent('creatorsPage');
+        } else {
+            app.destroyComponent('creatorsPage');
         }
     });
 

@@ -18,6 +18,7 @@ export interface SettingsInitialValues {
     statistics: boolean;
     recentPlay: boolean;
     artistsPage: boolean;
+    creatorsPage: boolean;
     albumsPage: boolean;
     artistViewMode: ArtistViewMode;
     albumViewMode: AlbumViewMode;
@@ -39,6 +40,7 @@ export interface SettingsSyncEvents {
     statisticsEnabled: boolean;
     recentPlayEnabled: boolean;
     artistsPageEnabled: boolean;
+    creatorsPageEnabled: boolean;
     albumsPageEnabled: boolean;
     gaplessPlaybackEnabled: boolean;
     networkDriveEnabled: boolean;
@@ -81,6 +83,7 @@ class SettingsStore {
             statistics: this.getBoolean(settings, 'statistics', true),
             recentPlay: this.getBoolean(settings, 'recentPlay', true),
             artistsPage: this.getBoolean(settings, 'artistsPage', true),
+            creatorsPage: this.getBoolean(settings, 'creatorsPage', true),
             albumsPage: this.getBoolean(settings, 'albumsPage', true),
             artistViewMode: settings.artistViewMode === 'list' ? 'list' : 'grid',
             albumViewMode: settings.albumViewMode === 'list' ? 'list' : 'grid',
@@ -104,6 +107,7 @@ class SettingsStore {
             statisticsEnabled: initialValues.statistics,
             recentPlayEnabled: initialValues.recentPlay,
             artistsPageEnabled: initialValues.artistsPage,
+            creatorsPageEnabled: initialValues.creatorsPage,
             albumsPageEnabled: initialValues.albumsPage,
             gaplessPlaybackEnabled: initialValues.gaplessPlayback,
             networkDriveEnabled: initialValues.networkDriveEnabled
