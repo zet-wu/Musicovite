@@ -1,5 +1,3 @@
-import {t} from '@/shared/i18n';
-
 import {libraryGateway} from '@/infrastructure/electron';
 import type {Result, Unsubscribe} from '@api/types/common';
 import type {
@@ -39,21 +37,13 @@ export type PlaylistCoverDataResult = {
     error?: string;
 };
 
-class LibraryInputError extends Error {
-    constructor(paramName: string, expectedType: string, actualValue: unknown) {
-        super(t('audit:parameterInvalid', {name: paramName, expected: expectedType, actual: typeof actualValue}));
-        this.name = 'LibraryInputError';
-    }
-}
-
 export class LibraryDataService {
     async getTracks(options: GetTracksOptions = {}): Promise<Track[]> {
         return libraryGateway.getTracks(options);
     }
 
     async getTracksByLibrarySource(sourceId: string): Promise<Track[]> {
-        this.assertNonEmptyString(sourceId, 'sourceId');
-        return await libraryGateway.getTracksByLibrarySource(sourceId);
+        return libraryGateway.getTracksByLibrarySource(sourceId);
     }
 
     async loadCachedTracks(): Promise<Track[]> {
@@ -61,33 +51,27 @@ export class LibraryDataService {
     }
 
     async searchLibrary(query: string, fields?: LibrarySearchField[]): Promise<Track[]> {
-        return await libraryGateway.search(query, fields);
+        return libraryGateway.search(query, fields);
     }
 
     async getTrackMetadata(filePath: string): Promise<Track | null> {
-        this.assertFilePath(filePath, 'filePath');
-
-        return await libraryGateway.getTrackMetadata(filePath);
+        return libraryGateway.getTrackMetadata(filePath);
     }
 
     async getTrackCover(filePath: string): Promise<EmbeddedTrackCover | null> {
-        this.assertFilePath(filePath, 'filePath');
-
-        return await libraryGateway.getTrackCover(filePath);
+        return libraryGateway.getTrackCover(filePath);
     }
 
     async getTrackPlaybackMetadata(filePath: string): Promise<Track | null> {
-        this.assertFilePath(filePath, 'filePath');
-
-        return await libraryGateway.getTrackPlaybackMetadata(filePath);
+        return libraryGateway.getTrackPlaybackMetadata(filePath);
     }
 
     async updateTrackMetadata(data: unknown): Promise<{success: boolean; code?: string; details?: string; updatedMetadata?: Track}> {
-        return await libraryGateway.updateTrackMetadata(data);
+        return libraryGateway.updateTrackMetadata(data);
     }
 
     async setVocalTypeOverrides(filePaths: string[], override: VocalTypeOverride | null): Promise<{success: boolean; updatedTracks?: Track[]; error?: string}> {
-        return await libraryGateway.setVocalTypeOverrides(filePaths, override);
+        return libraryGateway.setVocalTypeOverrides(filePaths, override);
     }
 
     async getCacheStatistics(): Promise<CacheStatistics | null> {
@@ -100,74 +84,51 @@ export class LibraryDataService {
     }
 
     async rebuildLibraryIndex(): Promise<LibraryIndexRebuildResult> {
-        return await libraryGateway.rebuildLibraryIndex();
+        return libraryGateway.rebuildLibraryIndex();
     }
 
     async clearIgnoreList(): Promise<Result> {
-        return await libraryGateway.clearIgnoreList();
+        return libraryGateway.clearIgnoreList();
     }
 
     async getPlaylists(): Promise<Playlist[]> {
-        return await libraryGateway.getPlaylists();
+        return libraryGateway.getPlaylists();
     }
 
     async createPlaylist(name: string, description = ''): Promise<PlaylistMutationResult> {
-        this.assertNonEmptyString(name, 'name');
-
-        return await libraryGateway.createPlaylist(name, description);
+        return libraryGateway.createPlaylist(name, description);
     }
 
     async deletePlaylist(playlistId: string): Promise<Result> {
-        this.assertNonEmptyString(playlistId, 'playlistId');
-
-        return await libraryGateway.deletePlaylist(playlistId);
+        return libraryGateway.deletePlaylist(playlistId);
     }
 
     async renamePlaylist(playlistId: string, newName: string, description = ''): Promise<PlaylistMutationResult> {
-        this.assertNonEmptyString(playlistId, 'playlistId');
-        this.assertNonEmptyString(newName, 'newName');
-
-        return await libraryGateway.renamePlaylist(playlistId, newName, description);
+        return libraryGateway.renamePlaylist(playlistId, newName, description);
     }
 
     async addToPlaylist(playlistId: string, trackIds: string | string[]): Promise<Result> {
-        this.assertNonEmptyString(playlistId, 'playlistId');
-
-        return await libraryGateway.addTracksToPlaylist(playlistId, Array.isArray(trackIds) ? trackIds : [trackIds]);
+        return libraryGateway.addTracksToPlaylist(playlistId, Array.isArray(trackIds) ? trackIds : [trackIds]);
     }
 
     async removeFromPlaylist(playlistId: string, trackIds: string | string[]): Promise<Result> {
-        this.assertNonEmptyString(playlistId, 'playlistId');
-
-        return await libraryGateway.removeTracksFromPlaylist(playlistId, Array.isArray(trackIds) ? trackIds : [trackIds]);
+        return libraryGateway.removeTracksFromPlaylist(playlistId, Array.isArray(trackIds) ? trackIds : [trackIds]);
     }
 
     async removeTrack(trackFileId: string): Promise<Result> {
-        this.assertNonEmptyString(trackFileId, 'trackFileId');
-
-        return await libraryGateway.removeTrack(trackFileId);
+        return libraryGateway.removeTrack(trackFileId);
     }
 
     async scanDirectory(path: string): Promise<boolean> {
-        this.assertNonEmptyString(path, 'path');
-
-        return await libraryGateway.scanDirectory(path);
+        return libraryGateway.scanDirectory(path);
     }
 
     async importLibraryFiles(paths: string[], targetPlaylistId?: string): Promise<LibraryImportResult> {
-        if (!Array.isArray(paths) || paths.some(filePath => typeof filePath !== 'string')) {
-            throw new LibraryInputError('paths', 'string[]', paths);
-        }
-        if (targetPlaylistId !== undefined) {
-            this.assertNonEmptyString(targetPlaylistId, 'targetPlaylistId');
-        }
-
-        return await libraryGateway.importLibraryFiles(paths, targetPlaylistId);
+        return libraryGateway.importLibraryFiles(paths, targetPlaylistId);
     }
 
     async getPlaylistBindings(playlistId: string): Promise<PlaylistSourceBinding[]> {
-        this.assertNonEmptyString(playlistId, 'playlistId');
-        return await libraryGateway.getPlaylistBindings(playlistId);
+        return libraryGateway.getPlaylistBindings(playlistId);
     }
 
     async getLibraryDirectoryOverviews(): Promise<LibraryDirectoryOverview[]> {
@@ -177,45 +138,37 @@ export class LibraryDataService {
     async registerLibraryDirectory(
         directoryPath: string
     ): Promise<Result & {source?: LibrarySource}> {
-        this.assertNonEmptyString(directoryPath, 'directoryPath');
-        return await libraryGateway.registerLibraryDirectory(directoryPath);
+        return libraryGateway.registerLibraryDirectory(directoryPath);
     }
 
     async removeLibraryDirectory(
         directoryPath: string
     ): Promise<Result & {removedTrackCount?: number}> {
-        this.assertNonEmptyString(directoryPath, 'directoryPath');
-        return await libraryGateway.removeLibraryDirectory(directoryPath);
+        return libraryGateway.removeLibraryDirectory(directoryPath);
     }
 
     async removeLibrarySource(
         sourceId: string
     ): Promise<Result & {removedTrackCount?: number}> {
-        this.assertNonEmptyString(sourceId, 'sourceId');
-        return await libraryGateway.removeLibrarySource(sourceId);
+        return libraryGateway.removeLibrarySource(sourceId);
     }
 
     async rescanLibrarySource(sourceId: string): Promise<Result> {
-        this.assertNonEmptyString(sourceId, 'sourceId');
-        return await libraryGateway.rescanLibrarySource(sourceId);
+        return libraryGateway.rescanLibrarySource(sourceId);
     }
 
     async bindDirectoryToPlaylist(
         playlistId: string,
         directoryPath: string
     ): Promise<Result & {binding?: PlaylistSourceBinding}> {
-        this.assertNonEmptyString(playlistId, 'playlistId');
-        this.assertNonEmptyString(directoryPath, 'directoryPath');
-        return await libraryGateway.bindDirectoryToPlaylist(playlistId, directoryPath);
+        return libraryGateway.bindDirectoryToPlaylist(playlistId, directoryPath);
     }
 
     async bindLibrarySourceToPlaylist(
         playlistId: string,
         sourceId: string
     ): Promise<Result & {binding?: PlaylistSourceBinding}> {
-        this.assertNonEmptyString(playlistId, 'playlistId');
-        this.assertNonEmptyString(sourceId, 'sourceId');
-        return await libraryGateway.bindLibrarySourceToPlaylist(playlistId, sourceId);
+        return libraryGateway.bindLibrarySourceToPlaylist(playlistId, sourceId);
     }
 
     onSourcesUpdated(handler: () => void): Unsubscribe {
@@ -226,107 +179,80 @@ export class LibraryDataService {
         bindingId: string,
         mode: 'keep' | 'remove'
     ): Promise<Result> {
-        this.assertNonEmptyString(bindingId, 'bindingId');
-        return await libraryGateway.unbindDirectoryFromPlaylist(bindingId, mode);
+        return libraryGateway.unbindDirectoryFromPlaylist(bindingId, mode);
     }
 
     async rescanPlaylistBinding(bindingId: string): Promise<Result> {
-        this.assertNonEmptyString(bindingId, 'bindingId');
-        return await libraryGateway.rescanPlaylistBinding(bindingId);
+        return libraryGateway.rescanPlaylistBinding(bindingId);
     }
 
     async restorePlaylistBindingExclusions(
         bindingId: string
     ): Promise<Result & {restoredCount?: number}> {
-        this.assertNonEmptyString(bindingId, 'bindingId');
-        return await libraryGateway.restorePlaylistBindingExclusions(bindingId);
+        return libraryGateway.restorePlaylistBindingExclusions(bindingId);
     }
 
     async scanNetworkDrive(driveId: string | number, relativePath = '/'): Promise<boolean> {
-        return await libraryGateway.scanNetworkDrive(driveId, relativePath);
+        return libraryGateway.scanNetworkDrive(driveId, relativePath);
     }
 
     async scanSingleFile(networkPath: string): Promise<LibraryTrackMutationResult> {
-        this.assertNonEmptyString(networkPath, 'networkPath');
-
-        return await libraryGateway.scanSingleFile(networkPath);
+        return libraryGateway.scanSingleFile(networkPath);
     }
 
     async addTrackToLibrary(audioFile: Partial<Track> | unknown): Promise<LibraryTrackMutationResult> {
-        return await libraryGateway.addTrackToLibrary(audioFile);
+        return libraryGateway.addTrackToLibrary(audioFile);
     }
 
     async getTracksByDrive(driveId: string): Promise<Track[]> {
-        this.assertNonEmptyString(driveId, 'driveId');
-
-        return await libraryGateway.getTracksByDrive(driveId);
+        return libraryGateway.getTracksByDrive(driveId);
     }
 
     async removeTracksByDrive(driveId: string): Promise<Result> {
-        this.assertNonEmptyString(driveId, 'driveId');
-
-        return await libraryGateway.removeTracksByDrive(driveId);
+        return libraryGateway.removeTracksByDrive(driveId);
     }
 
     async getPlaylistDetail(playlistId: string): Promise<PlaylistDetailResult> {
-        this.assertNonEmptyString(playlistId, 'playlistId');
-
-        return await libraryGateway.getPlaylistDetail(playlistId);
+        return libraryGateway.getPlaylistDetail(playlistId);
     }
 
     async updatePlaylistCover(playlistId: string, imagePath: string): Promise<PlaylistCoverDataResult> {
-        this.assertNonEmptyString(playlistId, 'playlistId');
-        this.assertFilePath(imagePath, 'imagePath');
-
-        return await libraryGateway.updatePlaylistCover(playlistId, imagePath);
+        return libraryGateway.updatePlaylistCover(playlistId, imagePath);
     }
 
     async setPlaylistCoverFromTrack(playlistId: string, trackId: string): Promise<PlaylistCoverDataResult> {
-        this.assertNonEmptyString(playlistId, 'playlistId');
-        this.assertNonEmptyString(trackId, 'trackId');
-
-        return await libraryGateway.setPlaylistCoverFromTrack(playlistId, trackId);
+        return libraryGateway.setPlaylistCoverFromTrack(playlistId, trackId);
     }
 
     async getPlaylistCover(playlistId: string): Promise<PlaylistCoverDataResult> {
-        this.assertNonEmptyString(playlistId, 'playlistId');
-
-        return await libraryGateway.getPlaylistCover(playlistId);
+        return libraryGateway.getPlaylistCover(playlistId);
     }
 
     async removePlaylistCover(playlistId: string): Promise<Result> {
-        this.assertNonEmptyString(playlistId, 'playlistId');
-
-        return await libraryGateway.removePlaylistCover(playlistId);
+        return libraryGateway.removePlaylistCover(playlistId);
     }
 
     async getTracksByAlbum(albumId: string): Promise<Track[]> {
-        this.assertNonEmptyString(albumId, 'albumId');
-        return await this.getTracks({albumId});
+        return this.getTracks({albumId});
     }
 
     async getTracksByArtist(artistId: string): Promise<Track[]> {
-        this.assertNonEmptyString(artistId, 'artistId');
-        return await this.getTracks({artistId});
+        return this.getTracks({artistId});
     }
 
     async getFavoriteTracks(): Promise<Track[]> {
-        return await this.getTracks({favorite: true});
+        return this.getTracks({favorite: true});
     }
 
     async getTracksByGenre(genre: string): Promise<Track[]> {
-        this.assertNonEmptyString(genre, 'genre');
-        return await this.getTracks({genre});
+        return this.getTracks({genre});
     }
 
     async getTracksByYear(year: number): Promise<Track[]> {
-        this.assertNumber(year, 'year');
-        return await this.getTracks({year});
+        return this.getTracks({year});
     }
 
     async getRecentlyAddedTracks(limit: number = 50): Promise<Track[]> {
-        this.assertNumber(limit, 'limit');
-
         const tracks = await this.getTracks();
         return tracks
             .sort((a, b) => (b.addedAt || 0) - (a.addedAt || 0))
@@ -334,8 +260,6 @@ export class LibraryDataService {
     }
 
     async getRecentlyPlayedTracks(limit: number = 50): Promise<Track[]> {
-        this.assertNumber(limit, 'limit');
-
         const tracks = await this.getTracks();
         return tracks
             .filter(track => track.lastPlayedAt)
@@ -344,35 +268,12 @@ export class LibraryDataService {
     }
 
     async getMostPlayedTracks(limit: number = 50): Promise<Track[]> {
-        this.assertNumber(limit, 'limit');
-
         const tracks = await this.getTracks();
         return tracks
             .filter(track => track.playCount && track.playCount > 0)
             .sort((a, b) => (b.playCount || 0) - (a.playCount || 0))
             .slice(0, limit);
     }
-
-    private assertNonEmptyString(value: string, paramName: string): void {
-
-        if (value.trim().length === 0) {
-            throw new LibraryInputError(paramName, 'non-empty string', value);
-        }
-    }
-
-    private assertNumber(value: number, paramName: string): void {
-        if (!Number.isFinite(value)) {
-            throw new LibraryInputError(paramName, 'valid number', value);
-        }
-    }
-
-    private assertFilePath(value: string, paramName: string): void {
-        this.assertNonEmptyString(value, paramName);
-        if (value.includes('\0')) {
-            throw new LibraryInputError(paramName, 'valid file path', value);
-        }
-    }
-
 }
 
 export const libraryDataService = new LibraryDataService();

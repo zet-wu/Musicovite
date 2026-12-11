@@ -1,223 +1,164 @@
 # 渲染进程架构
 
-本文聚焦 `src/renderer/`。渲染进程采用 Vite + TypeScript + feature 分层结构，直接从所属模块导入实现。
-
-`createMusicBoxApp` 在构造应用前调用 `bindApplicationRuntime`，依次连接应用事件总线、播放运行时适配器并同步初始播放状态。API 模块的导入只提供接口，应用启动由 bootstrap 负责。音乐库读取异常由调用端处理，缓存验证的进度订阅在操作结束时释放。
+本文介绍 `src/renderer/` 的代码组织、启动流程、依赖边界和常见开发约定。渲染进程使用 Vite + TypeScript，按功能域（`features`）拆分业务代码。
 
 ## 入口与构建
 
-首页由 `HomePage` 展示欢迎区、原有波形画布和音乐导入入口。画布使用实际播放信号，经局部加权平均和时间插值平滑显示；换曲时重置显示缓冲，暂停或静音时衰减为直线。隐藏页面、隐藏文档、销毁或减少动效偏好启用时释放可视化订阅。
+- Vite 配置：`src/renderer/vite.config.js`（root 为 `src/renderer/src`，输出到 `src/renderer/public`）
+- 主窗口 HTML：`src/renderer/src/index.html`
+- 桌面歌词 HTML：`src/renderer/src/DesktopLyrics.html`
+- 主入口脚本：`src/renderer/src/app/bootstrap/main.ts`
 
-`VisualizationService` 共享最多约 25Hz 的串行采样循环。AudioEngineManager 为帧附加会话号与播放状态，并在换曲、seek 和引擎切换时丢弃旧会话的异步结果。帧为应用 EQ/音量后的单声道时域混音；`channels` 记录取样源声道数（Web Audio 分析器已下混为 1，WASAPI 记录设备声道数），`sampleRate` 是对应源采样率。采样数组在下一次读取时复用，消费者同步读取而不持有或修改。
+启动顺序：`app/bootstrap/main.ts` 先加载基础工具、应用 API 和插件框架，再启动应用。`createMusicBoxApp` 在构造 `MusicBoxApp` 前会调用 `bindApplicationRuntime`，依次连接事件总线、播放适配器和初始播放状态。页面、组件和弹窗统一由组合根按依赖实例化，不靠入口文件的隐式副作用初始化。
 
-Web Audio 的 AnalyserNode 连接在 gain 后的分析支路，音频链重连时保留该支路。WASAPI 在 EQ 后按应用音量取样，使用预分配的 512 点环形窗口；实时线程使用 try_lock，竞争时丢帧，读取与 JavaScript 数组分配发生在非实时侧。专用 N-API 经 NativeAudioController/preload/NativeAudioGateway 提供最新快照，独立于 finished/error 事件。
-
-- Vite 配置：`src/renderer/vite.config.js`
-- Vite root：`src/renderer/src`
-- 构建输出：`src/renderer/public`
-- 主窗口入口：`src/renderer/src/index.html`
-- 桌面歌词入口：`src/renderer/src/DesktopLyrics.html`
-- 主 renderer 入口：`src/renderer/src/app/bootstrap/main.ts`
-
-`app/bootstrap/main.ts` 会先加载工具、应用 API和插件框架，再导入 `./app`；页面、组件和弹窗由组合根按依赖关系实例化，不依赖入口文件的重复副作用导入。
-
-## Canonical 目录
+## 目录结构
 
 ```text
 src/renderer/src/app/
   bootstrap/               应用入口与 createMusicBoxApp
-  composition/             组合根和 host ports
+  composition/             组合根（AppCompositionRoot）与模块端口定义
   lifecycle/               初始化、清理、首屏生命周期
   runtime/                 路由、快捷键、事件绑定、插件启动、UI facade
   shell/                   顶层 shell 视图控制
 
 src/renderer/src/features/
-  appShell/                应用外壳、窗口、托盘、通知、更新
-  audioDriver/             音频驱动 UI/设置协调
-  desktopLyrics/           桌面歌词窗口与同步
+  appShell/                窗口、托盘、通知、更新
+  audioDriver/             音频驱动设置与切换
+  desktopLyrics/           桌面歌词窗口与状态同步
   equalizer/               图形/参量均衡器
   events/                  应用事件服务
-  extensions/              插件管理功能
-  library/                 音乐库来源管理、索引重建、扫描、元数据编辑
-  lyrics/                  canonical TTML、provider、来源编排和 AMLL Core 渲染
+  extensions/              插件管理
+  library/                 音乐库来源、索引重建、扫描、元数据编辑、收藏
+  lyrics/                  TTML 歌词解析、在线来源和 AMLL Core 渲染
   media/                   文件选择、音频读取、媒体文件系统
-  mediaAssets/             封面和其他媒体资源
+  mediaAssets/             封面及其他媒体资源
   networkDrive/            SMB / WebDAV 网络磁盘
-  playback/                播放队列、状态、音频引擎、UI 绑定
-  playlists/               歌单数据、播放、封面、文件导入与目录绑定
-  settings/                设置页 controller/service/renderer
+  playback/                播放队列、播放状态、音频引擎、波形可视化与 UI 绑定
+  playlists/               歌单管理、播放、封面、文件导入与目录绑定
+  settings/                设置页逻辑与渲染
 
 src/renderer/src/ui/
-  base/                    基础 Component
-  collections/             集合 Surface、主从宿主和生命周期类型
-  pages/                   页面级组件
+  base/                    基础 Component 类
+  collections/             集合列表组件（AdaptiveCollectionSurface / MasterDetailViewHost）
+  pages/                   各主视图页面
   widgets/                 播放器、导航、列表、歌词等常驻组件
   dialogs/                 轻量对话框
   modals/                  模态窗口
 
 src/renderer/src/infrastructure/electron/
-  ElectronBridge.ts        window.electronAPI 访问基础
-  *Gateway.ts              按领域封装 preload API
+  ElectronBridge.ts        window.electronAPI 访问封装
+  *Gateway.ts              按业务拆分的 preload 调用层
 
 src/renderer/src/shared/
-  cache/                   renderer 本地缓存
-  network/                 网络请求 client
-  types/                   app contracts
+  cache/                   渲染进程本地缓存
+  network/                 网络请求封装
+  types/                   共享类型定义
 ```
 
-歌词以 TTML 为唯一 canonical 表示，统一管线和手动来源选择器见 [歌词系统架构](LyricsArchitecture.md)。
+歌词系统详情见 [歌词架构](LyricsArchitecture.md)。
 
-## 依赖方向
+## 依赖方向与模块组装
 
-推荐依赖方向：
+代码依赖保持单向流动：
 
 ```text
 ui -> features -> infrastructure/electron -> preload -> main
-app composition -> features/ui/shared
+app composition -> features / ui / shared
 features -> shared
 extensions -> public Extension API
 ```
 
-避免的方向：
+需要避免的做法：
 
-- `features` 直接依赖具体 UI DOM 细节，除非在 `ui-bindings` 中作为显式绑定层。
-- `ui` 直接调用 `window.electronAPI`。
-- 新代码从 `@/core`、`@/services` 或 `@js` 导入。
-- 插件 host/framework 硬编码某个具体插件 ID、命令前缀或插件私有行为。
+- `features` 直接操作具体页面 DOM（除非放在专门的 `ui-bindings/` 目录中）。
+- `ui` 直接调用 `window.electronAPI`，必须经过对应的 feature service 和 gateway。
+- 新代码从旧的 `@/core`、`@/services` 或 `@js` 路径导入。
+- 插件框架里硬编码某个具体插件 ID、命令前缀或私有逻辑。
 
-## 组合根
+### 组合根与页面挂载
 
-`app/composition/AppCompositionRoot.ts` 是渲染进程重构后的关键文件。它负责：
+`app/composition/AppCompositionRoot.ts` 负责把各层拼装起来：创建 `ComponentRegistry`、`DOMEventBinder`、`APIEventBinder`、`ViewRouter` 以及各业务的 app controller，并把跨模块依赖显式传进去（例如给桌面歌词传入播放快照，给均衡器传入当前音频引擎）。新增跨模块协作时，在这里传入依赖接口，不要直接读全局对象。
 
-- 创建 `ComponentRegistry`、`DOMEventBinder`、`APIEventBinder`、`ViewRouter`。
-- 创建播放、音乐库、歌单、快捷键、插件、网络磁盘等 app controller。
-- 通过明确端口连接 feature service、应用协调器与 UI。
-- 配置跨功能依赖，例如 `desktopLyricsService` 获取播放快照，`equalizerService` 获取当前音频引擎。
+`app/runtime/MusicBoxApp.ts` 只保留生命周期和顶层协调入口，具体业务放在对应 feature 中。
 
-当新功能需要跨模块协作时，应优先在组合根注入一个明确端口，而不是在模块内部读取全局对象。
+共享容器 `#content-area` 由 `ContentMountManager` 为每个核心视图分配独立的挂载节点，切换页面时只做显示/隐藏，不互相覆盖 DOM。普通页面的滚动位置由 `MainContentScrollCoordinator` 按路由路径保存；使用集合组件的页面由组件自身的快照恢复。
 
-共享 `#content-area` 不由页面直接覆盖。`ContentMountManager` 为核心视图分配稳定、隔离的挂载根，UI facade 只负责激活或隐藏；普通视图的像素滚动由 `MainContentScrollCoordinator` 按视图 key 保存，集合 Surface 管理的视图则由自身快照恢复。
+目录来源管理（`FolderSourcesPage`）通过 library service 和 gateway 读取目录概览，不一次性拉取所有文件列表。双击文件夹卡片后才按来源 ID 查询歌曲，并复用 `TrackCollectionDetail` 展示详情（用页面 generation 标记丢弃过期查询，避免快速切换时旧结果覆盖新页面）。文件夹与歌单的绑定及“从文件夹创建歌单”均复用标准 `CreatePlaylistDialog` 和 Dialog facade。
 
-目录来源管理由 `FolderSourcesPage` 经 library feature service 调用类型化 Electron gateway；文件夹卡片只消费目录概览，不直接接触完整来源文件清单。双击卡片后，页面按来源 ID 延迟查询歌曲，并在 `folders` 路由内部复用 `TrackCollectionDetail` 展示详情，因此选择、播放、收藏和上下文菜单与艺术家、专辑详情保持一致，同时由页面 generation 防止过期查询回写。
+## 集合页面约定
 
-文件夹与歌单的反向绑定使用独立弹窗，并通过页面组件绑定层接入 Dialog facade，避免页面直接访问全局应用对象。“从文件夹创建歌单”同样复用标准 `CreatePlaylistDialog`，通过类型化 options 传递预填名称和来源上下文；创建动作服务先创建歌单，再调用现有来源绑定 API。普通创建和从歌曲创建歌单继续走同一弹窗，但不会携带来源上下文。
+艺术家、专辑、歌单、文件夹来源、最近播放和歌曲集合详情统一使用 `AdaptiveCollectionSurface`。组件以 **50 项**为分界：少于 50 项直接渲染，达到 50 项自动切换虚拟滚动。页面只需提供稳定的项目 key、布局和单个条目模板，不要自己算虚拟高度或维护两套渲染逻辑。
 
-## 运行时 facade
+新增可能增长的列表/网格页时遵循以下规则：
 
-`app/runtime/MusicBoxApp.ts` 提供应用生命周期和跨功能协调方法，具体业务由 features 持有。
+- 事件监听器绑定在稳定的页面根节点或集合根节点，用事件委托定位条目；不要在条目重绘或虚拟化重建时重复绑定。
+- 条目身份使用稳定的业务 key（歌曲优先 `fileId`，其次规范化路径），不要用数组下标当身份。
+- 封面只为当前已渲染条目按需加载；加载完成后更新数据并调用 `invalidateItem()` 局部刷新，不要整页重绘。
+- 过滤、排序、增删数据统一通过 `update()` 交给 `AdaptiveCollectionSurface`。
+- 页面隐藏或切路由时调用 `suspend()` / `resume()` 保存和恢复状态。
+- 包含“列表 + 详情”两级视图的页面使用 `MasterDetailViewHost` 管理 `listRoot` 和 `detailRoot`；如果旧锚点找不到了，安全回退到像素滚动位置，不阻断导航。
+- 艺术家、专辑、歌单和文件夹的本地搜索复用 `CollectionSearch`；曲库全局异步搜索由 `LibraryAppController` 处理。
 
-## 集合页面生命周期
+## Feature 与 Electron Gateway 约定
 
-艺术家、专辑、歌单、文件夹来源、最近播放和歌曲集合详情统一组合 `AdaptiveCollectionSurface`。Surface 以 50 个业务项目为边界：较小集合直接渲染，达到边界后使用虚拟渲染；页面只提供稳定项目 key、布局和项目模板，不自行计算虚拟行、总高度、`scrollMargin` 或 overscan。
-
-新增可能持续增长的集合页必须遵循以下约定：
-
-- 业务事件绑定在不会随项目更新而替换的页面根或集合根上，并通过事件委托解析当前项目；项目重绘和虚拟化器重建不得重复增加监听器。
-- 项目身份使用领域稳定 key。歌曲优先使用 `fileId`，其次使用规范化路径；数组下标只作为当前显示序号和回调参数，不能作为业务身份。
-- 封面只为 Surface 报告的已渲染项目调度。封面完成后更新模型并调用 `invalidateItem()`，不得为普通封面更新执行整页 `render()`。
-- 数据过滤、排序、添加和删除通过 `update()` 交给 Surface。页面不得根据 49/50 项边界维护两套渲染器或事件逻辑。
-- 页面隐藏或跨路由切换时使用 Surface 的 `suspend()` / `resume()` 快照；滚动恢复由 `MainContentScrollCoordinator` 按完整 location key 协调，过期恢复任务必须失效。
-
-拥有列表和详情两个位置的页面还必须使用 `MasterDetailViewHost` 保留稳定的 `listRoot` 与 `detailRoot`。进入详情、返回列表和路由恢复都通过 Host 切换 location；列表锚点由项目 key 快照恢复，详情滚动使用包含集合 identity 的 location key。找不到旧锚点或目标项目时应安全回退到像素位置，不能阻止正常导航。
-
-艺术家、专辑、歌单和文件夹的本地搜索复用 `CollectionSearch`，页面只声明可搜索字段；音乐库歌曲的全局异步搜索仍由 `LibraryAppController` 处理。
-
-## Feature 模块约定
-
-一个 feature 通常由以下部分组成：
+典型 feature 目录结构：
 
 ```text
 features/<domain>/
   index.ts                 对外导出
   <Domain>Controller.ts    可选，状态编排或 UI 入口
-  service/                 领域服务、gateway adapter、纯业务逻辑
-  ui-bindings/             可选，连接 UI component 与 feature 的适配层
-  domain/                  可选，纯领域模型
+  service/                 业务服务与 gateway 调用
+  ui-bindings/             可选，UI 事件绑定层
+  domain/                  可选，与 DOM 无关的纯业务模型
 ```
 
-放置建议：
+- 跨页面共享的收藏状态由 `features/library/service/FavoriteService.ts` 统一维护，页面不自己存副本。
+- `infrastructure/electron/ElectronBridge.ts` 提供 `getElectronAPI()` 和 `ElectronNamespaceAdapter`。新增 IPC 按以下顺序接入：主进程 controller → `preload` → `infrastructure/electron` gateway → feature service → controller/UI。
 
-- 与 Electron IPC 交互的代码放在 service，并通过 `infrastructure/electron` gateway 访问。
-- 跨页面共享的收藏状态由 `features/library/service/FavoriteService.ts` 统一写入和发布，页面不自行维护副本。
-- 只处理页面/组件事件绑定的代码放到 `ui-bindings`。
-- 可测试、与 DOM 无关的规则放到 `domain` 或 `service`。
-- 多个 feature 共享的纯工具放到 `shared/`。
+## 播放与可视化
 
-## Electron Gateway
+播放模块集中在 `features/playback/`：
 
-`infrastructure/electron/ElectronBridge.ts` 提供两个基础能力：
-
-- `getElectronAPI()`：读取 preload 暴露的 `window.electronAPI`，缺失时抛出明确错误。
-- `ElectronNamespaceAdapter`：包装某个命名空间的 `call()` 和 `on()`。
-
-新增 IPC 应按以下路径接入：
-
-1. 主进程 controller 增加 IPC handler。
-2. preload 增加对应 namespace 方法。
-3. `infrastructure/electron` 增加或扩展 gateway。
-4. feature service 调用 gateway。
-5. controller/UI 只依赖 feature service。
-
-## 架构检查
-
-`src/renderer/scripts/check-architecture-boundaries.mjs` 会检查：
-
-- 禁止新代码从旧 `@/core`、`@/services`、`@js` 路径导入。
-- 禁止在主 renderer 中使用 `eval` 或注入 script 标签加载插件代码。
-- 禁止把 `createExtensionAPI` 暴露到主 renderer window。
-- 禁止 plugin host/framework 硬编码内置插件 ID 或命令前缀。
-
-运行：
-
-```bash
-cd src/renderer
-npm run check:architecture
-npm run lint
-```
-
-## 播放模块
-
-播放相关代码集中在 `features/playback/`：
-
-- `PlaybackController.ts`：应用层播放 controller。
-- `PlaybackHistoryController.ts`：常驻订阅新播放会话并触发历史记录。
-- `SystemMediaSessionController.ts`：同步系统媒体状态并将系统控制转发到播放 controller。
-- `PlaybackStore.ts`：播放状态 store。
-- `domain/PlaybackQueue.ts`：显式队列、播放模式和队列变更规则。
+- `PlaybackController.ts`：应用层播放控制入口。
+- `PlaybackHistoryController.ts`：监听 `playbackStarted` 事件并记录播放历史，供最近播放页和统计页消费。
+- `SystemMediaSessionController.ts`：对接操作系统媒体控制（SMTC / MPRIS 等）。
+- `PlaybackStore.ts`：播放状态存储。
+- `domain/PlaybackQueue.ts`：播放队列、播放模式和排序规则的唯一状态源；UI 通过 `queueId` 提交调整，队列快照随播放状态持久化。
 - `domain/TrackIdentity.ts`：歌曲去重和同一性判断。
-- `service/PlaybackService.ts`：播放服务 facade。
-- `service/RecentPlaybackHistoryService.ts`：统一持久化最近播放和累计统计。
-- `service/AudioEngineAdapter.ts`：Web Audio / WASAPI 切换适配。
-- `service/audioEngine/webAudio/`：Web Audio 实现，由 transport controller 区分外部暂停同步与自然结束通知。
-- `service/audioEngine/wasapi/WasapiEngine.ts`：WASAPI renderer adapter。
-- `ui-bindings/`：播放器、列表等 UI 事件绑定。
+- `service/PlaybackService.ts` / `RecentPlaybackHistoryService.ts`：播放门面与历史持久化。
+- `service/AudioEngineAdapter.ts`：Web Audio / WASAPI 引擎切换封装。
+- `service/audioEngine/webAudio/` 与 `wasapi/WasapiEngine.ts`：具体音频后端实现。
+- `ui-bindings/`：播放器底栏、队列列表等 UI 事件绑定。
 
-`PlaybackQueue` 是队列顺序和当前队列项的权威来源。各播放模式共享同一组可见 `QueueEntry`，UI 通过 `queueId` 提交排序，队列快照随播放状态持久化。音频引擎返回的播放元数据由 `PlaybackStateSynchronizer` 与当前队列歌曲合并后写入 `PlaybackRuntimeState`，以保留 `fileId` 等音乐库身份；上层不直接把引擎对象作为当前歌曲。播放状态变化通过事件和 store 同步到播放器 UI、歌词、桌面歌词、系统媒体会话和插件 API；新的有效播放会话另行发布 `playbackStarted`，由组合根中的历史 controller 统一记录，最近播放页和统计页只消费结果。
+音频引擎回报的播放信息由 `PlaybackStateSynchronizer` 与当前队列曲目合并后写入 `PlaybackRuntimeState`，以保留 `fileId` 等曲库字段，上层不直接把引擎对象当当前歌曲使用。
+
+### 首页波形与可视化采样
+
+首页 `HomePage` 展示欢迎区、波形画布和导入音乐入口。画布渲染真实播放信号，经过局部加权平均和时间插值平滑；切歌时重置画布，暂停或静音时平滑衰减为直线。页面隐藏、窗口不可见、组件销毁或系统开启“减少动效”时自动退订。
+
+- `VisualizationService` 统一调度最高约 25Hz 的串行采样循环。`AudioEngineManager` 为每帧附带会话号，切歌、seek 或切换引擎时直接丢弃旧会话的异步结果。
+- 帧数据为应用 EQ 和音量后的单声道时域混音（`channels` 记录源声道数，`sampleRate` 记录源采样率）；采样数组在下次读取时复用，消费方同步读取即可，不要长期持有或原地修改。
+- Web Audio 从 Gain 节点后的 `AnalyserNode` 支路取样，音频链重建时保留该支路。
+- WASAPI 在 Rust 端 EQ 后按应用音量取样，写入预分配的 512 点环形缓冲；实时线程用 `try_lock`，竞争时丢帧以保证播放不卡顿，数据拷贝和 JS 数组分配都在非实时路径完成，经独立 N-API 通道返回给渲染进程。
 
 ## 样式结构
 
-样式入口：
+样式入口为 `styles/main.scss`（主窗口）和 `styles/DesktopLyrics.scss`（桌面歌词），目录按用途划分：`base/`、`layout/`、`components/`、`pages/`、`features/`、`dialogs/`、`theme/`。
 
-- `styles/main.scss`：主窗口样式入口。
-- `styles/DesktopLyrics.scss`：桌面歌词窗口样式入口。
+## 架构检查与开发清单
 
-样式目录按用途拆分：
+`src/renderer/scripts/check-architecture-boundaries.mjs` 会自动拦截：
 
-- `base/`：reset、loading。
-- `layout/`：app、content、navbar、sidebar。
-- `components/`：按钮、表单、播放器、列表等。
-- `pages/`：页面级样式。
-- `features/`：均衡器、迷你模式、插件、网络磁盘、快捷键等功能样式。
-- `dialogs/`：对话框样式。
-- `theme/`：设计 token。
+- 从旧 `@/core`、`@/services`、`@js` 路径导入；
+- 在主渲染进程使用 `eval` 或注入 `<script>` 加载插件；
+- 将 `createExtensionAPI` 暴露到 `window`；
+- 在插件框架中硬编码内置插件 ID 或命令前缀。
 
-## 新增 renderer 代码检查清单
+提交渲染进程改动前可自查：
 
-- 是否放在所属 app/features/ui/infrastructure/shared 目录。
-- 是否通过 gateway 访问 preload API。
-- 是否把跨模块依赖显式注入到组合根或端口对象。
-- 可增长集合是否复用了 `AdaptiveCollectionSurface`，主从页面是否复用了 `MasterDetailViewHost`。
-- 集合事件是否绑定在稳定根，封面更新是否只失效对应项目。
-- 是否清理 DOM listener、API listener、timer、plugin disposable。
-- 是否运行 `npm run typecheck:renderer`。
-- 是否运行 `cd src/renderer && npm run lint`。
+- 文件放在正确的 `app / features / ui / infrastructure / shared` 目录；
+- 通过 gateway 访问 preload，不直接碰 `window.electronAPI`；
+- 跨模块依赖通过组合根传入；
+- 可增长列表复用 `AdaptiveCollectionSurface`，主从视图复用 `MasterDetailViewHost`；
+- 清理了所有新增的 DOM listener、API listener、timer 和 disposable；
+- 通过 `npm --prefix src/renderer run typecheck` 和 `npm --prefix src/renderer run lint`（内含架构边界检查）。

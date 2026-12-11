@@ -23,6 +23,28 @@ export class NativeAudioController extends BaseController {
         super();
     }
 
+    private notInitializedResult(extra?: Record<string, unknown>): any {
+        return {success: false, error: nativeT('errors:audioEngineIsNotInitialized'), ...extra};
+    }
+
+    private runWithEngine<T>(fn: (engine: any) => T, extra?: Record<string, unknown>): any {
+        if (!this.engine) return this.notInitializedResult(extra);
+        try {
+            return fn(this.engine);
+        } catch (e: any) {
+            return {success: false, error: e.message, ...extra};
+        }
+    }
+
+    private async runWithEngineAsync<T>(fn: (engine: any) => Promise<T>, extra?: Record<string, unknown>): Promise<any> {
+        if (!this.engine) return this.notInitializedResult(extra);
+        try {
+            return await fn(this.engine);
+        } catch (e: any) {
+            return {success: false, error: e.message, ...extra};
+        }
+    }
+
     private stopPolling(): void {
         if (this.pollInterval) {
             clearInterval(this.pollInterval);
@@ -38,6 +60,7 @@ export class NativeAudioController extends BaseController {
                 const event = this.engine.pollEvents();
                 if (event) this.dispatchEvent(event);
             } catch {
+                // 引擎销毁或切换期间轮询可能抛错，交由下一周期或重初始化恢复
             }
         }, 500);
     }
@@ -98,13 +121,12 @@ export class NativeAudioController extends BaseController {
 
     @IpcHandle('native-audio:load-track')
     async loadTrack(filePath: string): Promise<any> {
-        try {
-            if (!this.engine) return {success: false, error: nativeT('errors:audioEngineIsNotInitialized')};
+        return this.runWithEngineAsync(async engine => {
             const oldTemp = this.currentTempFilePath;
             let actualPath = filePath;
+            let downloadedTempPath: string | null = null;
             const isNetworkPath = this.networkFileAdapter.isNetworkPath(filePath);
             assertReadableAudioFilePath(filePath, isNetworkPath);
-            this.currentTempFilePath = null;
 
             if (isNetworkPath) {
                 const ext = path.extname(filePath);
@@ -113,76 +135,56 @@ export class NativeAudioController extends BaseController {
                     const buffer = await this.networkFileAdapter.readFile(filePath);
                     await fs.promises.writeFile(tempPath, buffer);
                     actualPath = tempPath;
-                    this.currentTempFilePath = tempPath;
+                    downloadedTempPath = tempPath;
                 } catch (e: any) {
-                    this.currentTempFilePath = oldTemp;
                     return {success: false, error: `下载网络文件失败: ${e.message}`};
                 }
             }
 
-            const result = await this.engine.loadTrack(actualPath);
+            if (this.engine !== engine) {
+                if (downloadedTempPath) {
+                    fs.promises.unlink(downloadedTempPath).catch(() => undefined);
+                }
+                return this.notInitializedResult();
+            }
+
+            this.currentTempFilePath = downloadedTempPath;
+            const result = await engine.loadTrack(actualPath);
             if (result.success !== 0 && oldTemp && oldTemp !== this.currentTempFilePath) {
-                fs.promises.unlink(oldTemp).catch(() => {
-                });
+                fs.promises.unlink(oldTemp).catch(() => undefined);
             }
             return result;
-        } catch (error: any) {
-            return {success: false, error: error.message};
-        }
+        });
     }
 
     @IpcHandle('native-audio:play')
     async play(): Promise<any> {
-        try {
-            return this.engine ? await this.engine.play() : {success: false, error: nativeT('errors:audioEngineIsNotInitialized')};
-        } catch (e: any) {
-            return {success: false, error: e.message};
-        }
+        return this.runWithEngineAsync(engine => engine.play());
     }
 
     @IpcHandle('native-audio:pause')
     async pause(): Promise<any> {
-        try {
-            return this.engine ? await this.engine.pause() : {success: false, error: nativeT('errors:audioEngineIsNotInitialized')};
-        } catch (e: any) {
-            return {success: false, error: e.message};
-        }
+        return this.runWithEngineAsync(engine => engine.pause());
     }
 
     @IpcHandle('native-audio:stop')
     async stop(): Promise<any> {
-        try {
-            return this.engine ? await this.engine.stop() : {success: false, error: nativeT('errors:audioEngineIsNotInitialized')};
-        } catch (e: any) {
-            return {success: false, error: e.message};
-        }
+        return this.runWithEngineAsync(engine => engine.stop());
     }
 
     @IpcHandle('native-audio:seek')
     seek(position: number): any {
-        try {
-            return this.engine ? this.engine.seek(position) : {success: false, error: nativeT('errors:audioEngineIsNotInitialized')};
-        } catch (e: any) {
-            return {success: false, error: e.message};
-        }
+        return this.runWithEngine(engine => engine.seek(position));
     }
 
     @IpcHandle('native-audio:set-volume')
     async setVolume(volume: number): Promise<any> {
-        try {
-            return this.engine ? await this.engine.setVolume(volume) : {success: false, error: nativeT('errors:audioEngineIsNotInitialized')};
-        } catch (e: any) {
-            return {success: false, error: e.message};
-        }
+        return this.runWithEngineAsync(engine => engine.setVolume(volume));
     }
 
     @IpcHandle('native-audio:get-position')
     async getPosition(): Promise<any> {
-        try {
-            return this.engine ? await this.engine.getPosition() : {success: false, error: nativeT('errors:audioEngineIsNotInitialized'), position: 0};
-        } catch (e: any) {
-            return {success: false, error: e.message, position: 0};
-        }
+        return this.runWithEngineAsync(engine => engine.getPosition(), {position: 0});
     }
 
     @IpcHandle('native-audio:set-visualization-enabled')
@@ -198,334 +200,171 @@ export class NativeAudioController extends BaseController {
 
     @IpcHandle('native-audio:get-render-stats')
     async getRenderStats(): Promise<any> {
-        try {
-            return this.engine ? await this.engine.getRenderStats() : {success: false, error: nativeT('errors:audioEngineIsNotInitialized')};
-        } catch (e: any) {
-            return {success: false, error: e.message};
-        }
+        return this.runWithEngineAsync(engine => engine.getRenderStats());
     }
 
     @IpcHandle('native-audio:reset-render-stats')
     async resetRenderStats(): Promise<any> {
-        try {
-            return this.engine ? await this.engine.resetRenderStats() : {success: false, error: nativeT('errors:audioEngineIsNotInitialized')};
-        } catch (e: any) {
-            return {success: false, error: e.message};
-        }
+        return this.runWithEngineAsync(engine => engine.resetRenderStats());
     }
 
     @IpcHandle('native-audio:set-equalizer-enabled')
     async setEqEnabled(enabled: boolean): Promise<any> {
-        try {
-            if (!this.engine) return {success: false, error: nativeT('errors:audioEngineIsNotInitialized')};
-            await this.engine.setEqualizerEnabled(enabled);
+        return this.runWithEngineAsync(async engine => {
+            await engine.setEqualizerEnabled(enabled);
             return {success: true};
-        } catch (e: any) {
-            return {success: false, error: e.message};
-        }
+        });
     }
 
     @IpcHandle('native-audio:is-equalizer-enabled')
     isEqEnabled(): any {
-        try {
-            return this.engine ? {success: true, enabled: this.engine.isEqualizerEnabled()} : {
-                success: false,
-                error: nativeT('errors:audioEngineIsNotInitialized')
-            };
-        } catch (e: any) {
-            return {success: false, error: e.message};
-        }
+        return this.runWithEngine(engine => ({success: true, enabled: engine.isEqualizerEnabled()}));
     }
 
     @IpcHandle('native-audio:set-equalizer-preamp')
     async setEqPreamp(gain: number): Promise<any> {
-        try {
-            return this.engine ? await this.engine.setEqualizerPreamp(gain) && {success: true} : {
-                success: false,
-                error: nativeT('errors:audioEngineIsNotInitialized')
-            };
-        } catch (e: any) {
-            return {success: false, error: e.message};
-        }
+        return this.runWithEngineAsync(async engine => await engine.setEqualizerPreamp(gain) && {success: true});
     }
 
     @IpcHandle('native-audio:get-equalizer-preamp')
     getEqPreamp(): any {
-        try {
-            return this.engine ? {success: true, preamp: this.engine.getEqualizerPreamp()} : {
-                success: false,
-                error: nativeT('errors:audioEngineIsNotInitialized')
-            };
-        } catch (e: any) {
-            return {success: false, error: e.message};
-        }
+        return this.runWithEngine(engine => ({success: true, preamp: engine.getEqualizerPreamp()}));
     }
 
     @IpcHandle('native-audio:set-equalizer-band-gain')
     async setEqBandGain(band: number, gain: number): Promise<any> {
-        try {
-            return this.engine ? await this.engine.setEqualizerBandGain(band, gain) && {success: true} : {
-                success: false,
-                error: nativeT('errors:audioEngineIsNotInitialized')
-            };
-        } catch (e: any) {
-            return {success: false, error: e.message};
-        }
+        return this.runWithEngineAsync(async engine => await engine.setEqualizerBandGain(band, gain) && {success: true});
     }
 
     @IpcHandle('native-audio:get-equalizer-band-gain')
     getEqBandGain(band: number): any {
-        try {
-            return this.engine ? {success: true, gain: this.engine.getEqualizerBandGain(band)} : {
-                success: false,
-                error: nativeT('errors:audioEngineIsNotInitialized')
-            };
-        } catch (e: any) {
-            return {success: false, error: e.message};
-        }
+        return this.runWithEngine(engine => ({success: true, gain: engine.getEqualizerBandGain(band)}));
     }
 
     @IpcHandle('native-audio:set-equalizer-band-q')
     async setEqBandQ(band: number, q: number): Promise<any> {
-        try {
-            return this.engine ? await this.engine.setEqualizerBandQ(band, q) && {success: true} : {
-                success: false,
-                error: nativeT('errors:audioEngineIsNotInitialized')
-            };
-        } catch (e: any) {
-            return {success: false, error: e.message};
-        }
+        return this.runWithEngineAsync(async engine => await engine.setEqualizerBandQ(band, q) && {success: true});
     }
 
     @IpcHandle('native-audio:get-equalizer-band-q')
     getEqBandQ(band: number): any {
-        try {
-            return this.engine ? {success: true, q: this.engine.getEqualizerBandQ(band)} : {
-                success: false,
-                error: nativeT('errors:audioEngineIsNotInitialized')
-            };
-        } catch (e: any) {
-            return {success: false, error: e.message};
-        }
+        return this.runWithEngine(engine => ({success: true, q: engine.getEqualizerBandQ(band)}));
     }
 
     @IpcHandle('native-audio:reset-equalizer')
     async resetEq(): Promise<any> {
-        try {
-            return this.engine ? await this.engine.resetEqualizer() && {success: true} : {
-                success: false,
-                error: nativeT('errors:audioEngineIsNotInitialized')
-            };
-        } catch (e: any) {
-            return {success: false, error: e.message};
-        }
+        return this.runWithEngineAsync(async engine => await engine.resetEqualizer() && {success: true});
     }
 
     @IpcHandle('native-audio:apply-equalizer-preset')
     async applyEqPreset(preset: any): Promise<any> {
-        try {
-            return this.engine ? await this.engine.applyEqualizerPreset(preset) && {success: true} : {
-                success: false,
-                error: nativeT('errors:audioEngineIsNotInitialized')
-            };
-        } catch (e: any) {
-            return {success: false, error: e.message};
-        }
+        return this.runWithEngineAsync(async engine => await engine.applyEqualizerPreset(preset) && {success: true});
     }
 
     @IpcHandle('native-audio:get-equalizer-frequency-response')
     getEqFreqResponse(): any {
-        try {
-            return this.engine ? {
-                success: true,
-                response: this.engine.getEqualizerFrequencyResponse()
-            } : {success: false, error: nativeT('errors:audioEngineIsNotInitialized')};
-        } catch (e: any) {
-            return {success: false, error: e.message};
-        }
+        return this.runWithEngine(engine => ({success: true, response: engine.getEqualizerFrequencyResponse()}));
     }
 
     @IpcHandle('native-audio:set-equalizer-mode')
     setEqMode(mode: string): any {
-        try {
-            return this.engine ? {success: this.engine.setEqualizerMode(mode)} : {
-                success: false,
-                error: nativeT('errors:audioEngineIsNotInitialized')
-            };
-        } catch (e: any) {
-            return {success: false, error: e.message};
-        }
+        return this.runWithEngine(engine => ({success: engine.setEqualizerMode(mode)}));
     }
 
     @IpcHandle('native-audio:get-equalizer-mode')
     getEqMode(): any {
-        try {
-            return this.engine ? {success: true, mode: this.engine.getEqualizerMode()} : {
-                success: false,
-                error: nativeT('errors:audioEngineIsNotInitialized')
-            };
-        } catch (e: any) {
-            return {success: false, error: e.message};
-        }
+        return this.runWithEngine(engine => ({success: true, mode: engine.getEqualizerMode()}));
     }
 
     @IpcHandle('native-audio:parametric-is-enabled')
     parametricIsEnabled(): any {
-        try {
-            return this.engine ? {success: true, enabled: this.engine.parametricIsEnabled()} : {
-                success: false,
-                error: nativeT('errors:audioEngineIsNotInitialized')
-            };
-        } catch (e: any) {
-            return {success: false, error: e.message};
-        }
+        return this.runWithEngine(engine => ({success: true, enabled: engine.parametricIsEnabled()}));
     }
 
     @IpcHandle('native-audio:parametric-set-enabled')
     parametricSetEnabled(enabled: boolean): any {
-        try {
-            if (!this.engine) return {success: false, error: nativeT('errors:audioEngineIsNotInitialized')};
-            this.engine.setEqualizerMode(enabled ? 'parametric' : 'graphic');
-            this.engine.parametricSetEnabled(enabled);
+        return this.runWithEngine(engine => {
+            engine.setEqualizerMode(enabled ? 'parametric' : 'graphic');
+            engine.parametricSetEnabled(enabled);
             return {success: true};
-        } catch (e: any) {
-            return {success: false, error: e.message};
-        }
+        });
     }
 
     @IpcHandle('native-audio:parametric-set-preamp')
     async parametricSetPreamp(gain: number): Promise<any> {
-        try {
-            this.engine.parametricSetPreamp(gain);
+        return this.runWithEngine(engine => {
+            engine.parametricSetPreamp(gain);
             return {success: true};
-        } catch (e: any) {
-            return {success: false, error: e.message};
-        }
+        });
     }
 
     @IpcHandle('native-audio:parametric-get-preamp')
     parametricGetPreamp(): any {
-        try {
-            return this.engine ? {success: true, preamp: this.engine.parametricGetPreamp()} : {
-                success: false,
-                error: nativeT('errors:audioEngineIsNotInitialized')
-            };
-        } catch (e: any) {
-            return {success: false, error: e.message};
-        }
+        return this.runWithEngine(engine => ({success: true, preamp: engine.parametricGetPreamp()}));
     }
 
     @IpcHandle('native-audio:parametric-add-band')
     parametricAddBand({frequency, gain, q, filterType}: any): any {
-        try {
-            if (!this.engine) return {success: false, error: nativeT('errors:audioEngineIsNotInitialized')};
-            const bandId = this.engine.parametricAddBand(frequency, gain, q, filterType);
+        return this.runWithEngine(engine => {
+            const bandId = engine.parametricAddBand(frequency, gain, q, filterType);
             return bandId === -1 ? {success: false, error: nativeT('errors:couldNotAddBand')} : {success: true, bandId};
-        } catch (e: any) {
-            return {success: false, error: e.message};
-        }
+        });
     }
 
     @IpcHandle('native-audio:parametric-remove-band')
     parametricRemoveBand(bandId: number): any {
-        try {
-            return this.engine ? {success: this.engine.parametricRemoveBand(bandId)} : {
-                success: false,
-                error: nativeT('errors:audioEngineIsNotInitialized')
-            };
-        } catch (e: any) {
-            return {success: false, error: e.message};
-        }
+        return this.runWithEngine(engine => ({success: engine.parametricRemoveBand(bandId)}));
     }
 
     @IpcHandle('native-audio:parametric-update-band')
     parametricUpdateBand({bandId, frequency, gain, q, filterType, enabled}: any): any {
-        try {
-            if (!this.engine) return {success: false, error: nativeT('errors:audioEngineIsNotInitialized')};
-            const result = this.engine.parametricUpdateBand(
+        return this.runWithEngine(engine => ({
+            success: engine.parametricUpdateBand(
                 bandId,
                 frequency ?? null, gain ?? null, q ?? null, filterType ?? null, enabled ?? null
-            );
-            return {success: result};
-        } catch (e: any) {
-            return {success: false, error: e.message};
-        }
+            )
+        }));
     }
 
     @IpcHandle('native-audio:parametric-get-bands')
     parametricGetBands(): any {
-        try {
-            return this.engine ? {success: true, bands: this.engine.parametricGetBands()} : {
-                success: false,
-                error: nativeT('errors:audioEngineIsNotInitialized')
-            };
-        } catch (e: any) {
-            return {success: false, error: e.message};
-        }
+        return this.runWithEngine(engine => ({success: true, bands: engine.parametricGetBands()}));
     }
 
     @IpcHandle('native-audio:parametric-get-band')
     parametricGetBand(bandId: number): any {
-        try {
-            return this.engine ? {success: true, band: this.engine.parametricGetBand(bandId)} : {
-                success: false,
-                error: nativeT('errors:audioEngineIsNotInitialized')
-            };
-        } catch (e: any) {
-            return {success: false, error: e.message};
-        }
+        return this.runWithEngine(engine => ({success: true, band: engine.parametricGetBand(bandId)}));
     }
 
     @IpcHandle('native-audio:parametric-reset')
     parametricReset(): object {
-        try {
-            if (!this.engine) return {success: false, error: nativeT('errors:audioEngineIsNotInitialized')};
-            this.engine.parametricReset();
+        return this.runWithEngine(engine => {
+            engine.parametricReset();
             return {success: true};
-        } catch (e: any) {
-            return {success: false, error: e.message};
-        }
+        });
     }
 
     @IpcHandle('native-audio:parametric-clear-bands')
     parametricClearBands(): any {
-        try {
-            if (!this.engine) return {success: false, error: nativeT('errors:audioEngineIsNotInitialized')};
-            this.engine.parametricClearBands();
+        return this.runWithEngine(engine => {
+            engine.parametricClearBands();
             return {success: true};
-        } catch (e: any) {
-            return {success: false, error: e.message};
-        }
+        });
     }
 
     @IpcHandle('native-audio:set-share-mode')
     setShareMode(mode: string): any {
-        try {
-            return this.engine ? {success: this.engine.setShareMode(mode)} : {success: false, error: nativeT('errors:audioEngineIsNotInitialized')};
-        } catch (e: any) {
-            return {success: false, error: e.message};
-        }
+        return this.runWithEngine(engine => ({success: engine.setShareMode(mode)}));
     }
 
     @IpcHandle('native-audio:get-share-mode')
     getShareMode(): any {
-        try {
-            return this.engine ? {success: true, mode: this.engine.getShareMode()} : {
-                success: false,
-                error: nativeT('errors:audioEngineIsNotInitialized')
-            };
-        } catch (e: any) {
-            return {success: false, error: e.message};
-        }
+        return this.runWithEngine(engine => ({success: true, mode: engine.getShareMode()}));
     }
 
     @IpcHandle('native-audio:switch-share-mode')
     async switchShareMode(mode: string): Promise<any> {
-        try {
-            return this.engine ? await this.engine.switchShareMode(mode) : {success: false, error: nativeT('errors:audioEngineIsNotInitialized')};
-        } catch (e: any) {
-            return {success: false, error: e.message};
-        }
+        return this.runWithEngineAsync(engine => engine.switchShareMode(mode));
     }
 
     @IpcHandle('native-audio:destroy')

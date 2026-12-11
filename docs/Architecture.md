@@ -1,63 +1,89 @@
 # Musicovite 架构
 
-Musicovite 是 Electron 本地音乐播放器。主进程管理文件、设备与持久化；渲染进程按功能域组织状态和界面；Windows 原生模块提供 WASAPI shared/exclusive 音频输出，其他平台使用 Web Audio。
+Musicovite 是基于 Electron 的本地音乐播放器。主进程负责文件系统、音频设备和数据持久化；渲染进程按功能域拆分状态和界面；Windows 端通过 Rust 原生模块提供 WASAPI 共享/独占输出，macOS 和 Linux 使用 Web Audio。
 
-## 启动与身份
+## 启动与运行目录
 
-`src/main/main.ts` 首先加载 `InitializeProductIdentity`，再加载应用模块。产品名称为 Musicovite，Windows appId 为 `com.musicovite.app`。开发版和安装版使用 Electron appData 下的 `Musicovite` profile；userData 与 Chromium sessionData 指向该目录。配置、语言服务和窗口管理器在身份初始化之后创建。
+`src/main/main.ts` 启动时会先执行 `InitializeProductIdentity`，再加载其余应用模块：
 
-`Application` 使用 ServiceContainer 注册服务，先加载持久化音乐库并注册 IPC，再创建窗口。首次缺文件使用当前格式初始状态；版本不支持或损坏会保留原文件，启动恢复对话框提供打开数据目录、重新启动和退出操作。
+- 产品名称为 `Musicovite`，Windows `appId` 为 `com.musicovite.app`。
+- 开发版和安装版统一使用 Electron `appData` 下的 `Musicovite` 目录，作为 `userData` 和 Chromium `sessionData` 路径。
+- 配置、语言服务和窗口管理器都在身份初始化之后创建。
+
+`Application` 通过 `ServiceContainer` 注册各服务，先加载本地音乐库并注册 IPC，再创建主窗口。首次启动缺少数据文件时会按当前格式初始化；如果已有数据文件损坏或版本不支持，不会覆盖原文件，而是弹出恢复对话框，提供“打开数据目录 / 重新启动 / 退出”三个选项。
 
 ## 代码结构
 
-- `src/main/core/`：应用生命周期、配置、窗口、身份与服务容器。
-- `src/main/controllers/`：领域 IPC 入口与输入校验。
-- `src/main/services/`：音乐库、歌词、网络盘、插件、音频及语言服务。
-- `src/renderer/src/app/`：启动、组合根、生命周期、Shell 与运行时协调。
-- `src/renderer/src/features/`：library、playback、playlists、lyrics、equalizer、settings、extensions 等功能域。
-- `src/renderer/src/ui/`：页面、弹窗、通用控件与 Component 生命周期。
-- `src/renderer/src/infrastructure/electron/`：preload 的类型化领域 gateway。
-- `src/renderer/src/api/`：MusicBoxAPI 播放运行时与共享契约类型。
-- `src/renderer/src/shared/`：缓存、i18n、网络和共享类型。
-- `native/src/`：解码、重采样、均衡器、WASAPI 渲染及有界可视化取样。
-- `build/branding/`：Logo 源稿与 Windows/macOS/Linux 平台资源。
+- `src/main/core/`：应用生命周期、配置、窗口、产品身份和服务容器。
+- `src/main/controllers/`：IPC 入口与参数校验。音乐库相关 IPC 按职责拆分为四个控制器：
+  - `LibraryController.ts`：目录扫描、曲目查询/移除、忽略列表清理、索引重建与缓存校验。
+  - `LibraryPlaylistController.ts`：歌单增删改、曲目增删与清理、自动/手动歌单封面。
+  - `LibraryMetadataController.ts`：曲目标签读取与编辑、人声类型覆盖、封面读取与收藏。
+  - `LibrarySourceController.ts`：音乐目录/单文件来源管理与文件夹歌单绑定。
+  - `library/LibrarySyncHelper.ts`：上述控制器共用的事件通知、来源同步、歌单成员重算和自动封面逻辑。
+- `src/main/services/`：音乐库、歌词、网络磁盘、插件、音频和语言服务。
+- `src/renderer/src/app/`：启动入口、模块组装（`AppCompositionRoot`）、生命周期与顶层视图协调。
+- `src/renderer/src/features/`：按业务划分的功能模块（`library`、`playback`、`playlists`、`lyrics`、`equalizer`、`settings`、`extensions` 等）。
+- `src/renderer/src/ui/`：页面、弹窗、常驻控件和基础 `Component` 生命周期。
+- `src/renderer/src/infrastructure/electron/`：对 `preload` 暴露接口的类型化封装（Gateway）。
+- `src/renderer/src/api/`：`MusicBoxAPI` 播放运行时与共享类型定义。
+- `src/renderer/src/shared/`：本地缓存、网络请求、i18n 和公共工具。
+- `native/src/`：Windows Rust 音频模块，负责解码、重采样、均衡器、WASAPI 输出和波形采样。
+- `build/branding/`：Logo 源文件及三平台图标资源。
 
-内部 MusicBoxApp、MusicBoxAPI、storage key 和音频 scheme 使用稳定的技术标识。
+内部的 `MusicBoxApp`、`MusicBoxAPI`、存储键名和自定义音频协议名保留原有标识，不轻易改动。
 
-## IPC 与组合
+## IPC 与边界约定
 
-BrowserWindow 启用 contextIsolation、webSecurity，关闭 nodeIntegration。调用链为 UI → feature → gateway → preload → main controller。文件访问由主进程领域服务和路径安全工具处理；DialogGateway 专用于文件/目录选择，MediaGateway 提供媒体读取。
+`BrowserWindow` 开启 `contextIsolation` 和 `webSecurity`，关闭 `nodeIntegration`。标准调用链为：
 
-音乐库歌单增删 IPC 使用 `addTracksToPlaylist/removeTracksFromPlaylist(playlistId, trackIds[])`。元数据更新使用 `updateTrackMetadata({filePath, ...metadata})`。外部参数在入口校验；内部调用依赖类型和领域约束，读取异常传播到有能力展示或恢复的层。用户取消文件选择是正常空结果，对话框故障是异常。网络事件订阅失败由网络界面局部处理并释放已注册监听；托盘不可用时关闭窗口保持正常退出行为。
+```text
+UI → feature → gateway → preload → main controller
+```
 
-`createMusicBoxApp` 显式绑定应用事件总线、播放适配器并同步初始状态，再构造应用。AppCompositionRoot 注入 feature 与 UI 所需端口。订阅、计时器和临时资源随其所属生命周期释放。
+文件读写由主进程服务和路径安全工具统一处理；`DialogGateway` 负责文件/目录选择弹窗，`MediaGateway` 负责媒体读取。
 
-## 数据与来源
+参数校验与错误处理原则：
 
-`music-library-sources.json` version 1 是目录、精确文件来源及歌单绑定的唯一事实来源。设置页直接通过来源服务增删目录；来源加载验证结构和版本，保存使用串行队列、临时文件替换与备份。
+- **只在外部边界做校验**：主进程 IPC 入口、配置文件读取、外部接口响应需要严格校验；渲染进程和主进程内部模块之间依赖 TypeScript 类型，不做重复的运行时判空或类型防御。
+- **区分正常取消与异常**：用户取消文件选择属于正常的空结果；弹窗本身调用失败则按异常处理，交由上层提示或恢复。
+- **局部故障不拖垮全局**：网络磁盘事件订阅失败只在网络页面内处理并释放监听；系统托盘不可用时，关闭窗口保持正常退出。
+- 歌单批量增删统一使用 `addTracksToPlaylist` / `removeTracksFromPlaylist(playlistId, trackIds[])`；元数据更新统一使用 `updateTrackMetadata({ filePath, ...metadata })`。
 
-`music-library-cache.json` version 1 同时保存曲目索引、歌单、收藏和忽略列表，属于用户数据。歌单使用 `trackIds/manualTrackIds`；固定系统集合 `system:favorites` 派生歌曲收藏状态。封面使用应用管理的快照文件名。重建索引保留歌单与用户引用，来源绑定负责物化成员与排除项。
+`createMusicBoxApp` 会先绑定事件总线和播放适配器、同步初始状态，再构造应用实例。跨模块依赖通过 `AppCompositionRoot` 显式传入，订阅、定时器和临时资源随组件生命周期释放。
 
-SettingsController 持有自动扫描开关、频率、上次扫描时间及自动歌单封面偏好。设置读取允许扩展字段，并补齐缺省项；写入入口校验当前设置项。设置更新串行化，AutoScanScheduler 通过控制器更新时间。损坏 JSON 保留原文件。
+## 本地数据文件
 
-音乐库统计由索引重算，缺失的描述和时间使用空值；来源标签可保留扩展值。播放恢复以 queue 快照确定成员、当前项及播放模式；当前项失效时保留队列并取消定位，保存时间不作为恢复条件；最近播放历史单独记录实际播放会话。音乐文件、内嵌标签与外置歌词保留原位置。新 profile 的首次使用通过用户添加来源建立索引。
+- **`music-library-sources.json`（v1）**：记录用户添加的音乐目录、单个文件来源以及文件夹与歌单的绑定关系。加载时校验结构和版本号；写入通过串行队列执行，先写临时文件再原子替换，并保留备份。
+- **`music-library-cache.json`（v1）**：保存曲目索引、歌单、收藏和忽略列表。歌单用 `trackIds` 和 `manualTrackIds` 区分自动同步与手动添加的曲目；收藏状态直接由内置歌单 `system:favorites` 维护。封面以应用管理的快照文件保存。重建索引时保留已有歌单和用户数据，再按来源绑定重新计算歌单成员。
+- **设置项**：`SettingsController` 管理自动扫描开关、频率、上次扫描时间和自动歌单封面偏好，更新按顺序串行执行，由 `AutoScanScheduler` 回写扫描时间。读取时允许保留未知扩展字段并补全默认值，遇到损坏 JSON 时保留原文件。
+- **播放恢复与历史**：重启后按队列快照恢复曲目列表、当前位置和播放模式；如果原当前曲目已失效，保留队列但取消定位。最近播放历史单独记录实际发生过的播放会话。
 
-## 音频与首页
+应用不会擅自移动用户的原始音乐文件、内嵌标签或外置歌词文件。全新安装后由用户主动添加目录来建立曲库。
 
-AudioEngineManager 组合 Web Audio 与 WASAPI，并管理引擎切换状态。Web Audio 使用媒体源、EQ 与 gain 图；Windows 原生路径通过 Rust 执行解码、重采样、EQ 和 WASAPI 输出。设备或平台能力由相应后端明确选择。
+## 音频与首页波形
 
-首页沿用欢迎区、波形画布与添加音乐布局，真实播放信号经空间与时间平滑后绘制。可视化采用最多约 25Hz、512 点有界时域数据；Web Audio 从 gain 后分析支路读取，WASAPI 从 EQ 后按应用音量缩放取样。实时音频线程使用预分配缓冲与非阻塞尝试写入；主进程读取和 IPC 传输在非实时路径。换曲、seek、引擎切换丢弃旧会话帧，隐藏/销毁时退订。
+`AudioEngineManager` 负责管理 Web Audio 和 Windows WASAPI 两种输出后端以及切换状态。Web Audio 通过媒体源、EQ 和 Gain 节点播放；Windows 原生路径由 Rust 完成解码、重采样、EQ 和 WASAPI 输出。
 
-更多状态、布局与可视化细节见 [渲染进程架构](RendererArchitecture.md)，歌词语义见 [歌词架构](LyricsArchitecture.md)。
+首页波形画布使用真实播放音频信号，经空间和时间平滑后绘制：
 
-## 插件
+- 采样上限约 25Hz，每次取 512 个时域采样点。
+- Web Audio 在 Gain 节点后的分析支路取样；WASAPI 在 EQ 后按应用音量缩放取样。
+- Rust 实时音频线程使用预分配缓冲和非阻塞 `try_lock`，拿不到锁就直接丢帧，避免阻塞播放；主进程读取和 IPC 传输都在非实时路径完成。
+- 切歌、seek 或切换音频引擎时会丢弃旧会话的帧；页面隐藏或销毁时停止订阅。
 
-插件使用 `apiVersion: 2`，manifest 以非空字符串属性名声明 `module`，入口对象导出 `activate(context)` 和可选 `deactivate()`。安装与加载校验版本和模块声明。插件在 sandbox host 中通过权限代理访问 `context.api`；安装路径、存储作用域、请求域名及订阅释放由各责任层管理。
+渲染进程细节见 [渲染进程架构](RendererArchitecture.md)，歌词管线见 [歌词架构](LyricsArchitecture.md)。
 
-宿主 `appReady` 通知只携带 `{isInitialized}`。内置 theme-enhancer 与四个示例遵循同一协议；应用语言变更通过正式 system API 订阅。详见 [插件指南](../src/renderer/src/extensions/docs/PluginSystemGuide.md)。
+## 插件系统
 
-## 构建与资源
+插件采用 `apiVersion: 2`，manifest 需声明非空字符串 `module`，入口导出 `activate(context)` 和可选的 `deactivate()`。安装和加载阶段会校验版本与模块声明。
 
-Vite 从 `src/renderer/src` 构建主窗口和桌面歌词入口到 `src/renderer/public`；TypeScript 将主进程输出到 `dist/main`。Windows 包携带对应架构 NativeAudio.node；Python helper 在目标宿主的根目录虚拟环境中打包。品牌资源随包分发，打包流程沿用项目原有配置。
+插件运行在独立沙箱中，通过权限代理访问 `context.api`；宿主发送的 `appReady` 事件只包含 `{ isInitialized }`。内置 `theme-enhancer` 和示例插件遵循同一套协议，语言切换通过正式 `system` API 订阅。详见 [插件系统指南](../src/renderer/src/extensions/docs/PluginSystemGuide.md)。
 
-正式文档描述当前架构和使用契约。过程说明、一次性测量、截图证据与实验输出保存在被忽略的 tmp。发布前的自动和平台检查见 [开发指南](Development.md)。
+## 构建与打包
+
+- Vite 将 `src/renderer/src` 打包到 `src/renderer/public`（包含主窗口和桌面歌词两个入口）。
+- TypeScript 将主进程代码编译到 `dist/main`。
+- Windows 安装包附带对应架构的 `NativeAudio.node`；Python helper 在目标平台根目录的 `.venv` 虚拟环境中打包。
+
+环境准备、日常命令与打包检查见 [开发指南](Development.md)。过程脚本、临时测量和实验输出放在 git 忽略的 `tmp/` 目录。

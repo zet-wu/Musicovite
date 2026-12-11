@@ -336,6 +336,10 @@ export class Application {
             {DesktopLyricsController},
             {NetworkController},
             {LibraryController},
+            {LibraryPlaylistController},
+            {LibraryMetadataController},
+            {LibrarySourceController},
+            {LibrarySyncHelper},
             {SettingsController},
             {MemoryController},
             {HardwareAccelerationController},
@@ -360,6 +364,10 @@ export class Application {
             import('../controllers/DesktopLyricsController'),
             import('../controllers/NetworkController'),
             import('../controllers/LibraryController'),
+            import('../controllers/LibraryPlaylistController'),
+            import('../controllers/LibraryMetadataController'),
+            import('../controllers/LibrarySourceController'),
+            import('../controllers/library/LibrarySyncHelper'),
             import('../controllers/SettingsController'),
             import('../controllers/MemoryController'),
             import('../controllers/HardwareAccelerationController'),
@@ -402,14 +410,49 @@ export class Application {
         const trayController = new TrayController(this.windowManager);
         this.windowManager.setTraySettingsGetter(() => trayController.getSettings());
         const settingsController = new SettingsController();
-        const libraryController = new LibraryController(
-            libraryCacheManager, metadataHandler, networkDriveManager,
-            networkFileAdapter, this.windowManager, embeddedCoverService,
+        const librarySyncHelper = new LibrarySyncHelper(
+            libraryCacheManager,
+            librarySourceManager,
+            this.windowManager,
+            embeddedCoverService,
             playlistCoverStorage,
+            networkFileAdapter,
+            () => settingsController.isAutoPlaylistCoverEnabled()
+        );
+        const libraryController = new LibraryController(
+            libraryCacheManager,
+            networkDriveManager,
+            networkFileAdapter,
+            this.windowManager,
             parseMetadata,
             librarySourceManager,
-            () => settingsController.isAutoPlaylistCoverEnabled(),
+            librarySyncHelper,
             audioController.state
+        );
+        const libraryPlaylistController = new LibraryPlaylistController(
+            libraryCacheManager,
+            librarySourceManager,
+            embeddedCoverService,
+            playlistCoverStorage,
+            networkFileAdapter,
+            librarySyncHelper
+        );
+        const libraryMetadataController = new LibraryMetadataController(
+            libraryCacheManager,
+            metadataHandler,
+            networkFileAdapter,
+            this.windowManager,
+            embeddedCoverService,
+            parseMetadata,
+            librarySyncHelper
+        );
+        const librarySourceController = new LibrarySourceController(
+            libraryCacheManager,
+            librarySourceManager,
+            this.windowManager,
+            librarySyncHelper,
+            (directoryPath, sourceId, publishUpdates) =>
+                libraryController.scanDirectorySource(directoryPath, sourceId, publishUpdates)
         );
         this.libraryScanner = libraryController;
         this.musicFolderSettingsProvider = settingsController;
@@ -425,6 +468,9 @@ export class Application {
             new DesktopLyricsController(this.windowManager),
             new NetworkController(networkDriveManager, networkFileAdapter, this.windowManager),
             libraryController,
+            libraryPlaylistController,
+            libraryMetadataController,
+            librarySourceController,
             settingsController,
             new MemoryController(),
             new HardwareAccelerationController(),
