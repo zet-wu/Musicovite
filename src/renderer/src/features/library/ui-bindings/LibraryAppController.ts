@@ -216,10 +216,9 @@ export class LibraryAppController {
     }
 
     async handleLibraryFilterChanged(): Promise<void> {
-        // 非歌曲列表页触发筛选时，自动跳转到“全部歌曲”并应用筛选（若已在艺术家/制作人/专辑详情页则原地筛选）
-        const inReadonlyTrackDetail = typeof document !== 'undefined'
-            && Boolean(document.querySelector('.readonly-track-collection'));
-        if (libraryFilterService.hasActiveFilters() && !this.isTrackCollectionView() && !inReadonlyTrackDetail) {
+        // 非歌曲列表页触发筛选时，自动跳转到“全部歌曲”并应用筛选（若当前处于已注册作用域的详情页则原地筛选）
+        const inScopedTrackDetail = libraryFilterService.getScopeTracks() !== null;
+        if (libraryFilterService.hasActiveFilters() && !this.isTrackCollectionView() && !inScopedTrackDetail) {
             await this.app.handleViewChange('library', {preserveSearch: true});
         }
     }

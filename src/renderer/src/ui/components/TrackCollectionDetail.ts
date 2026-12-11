@@ -405,7 +405,7 @@ export class TrackCollectionDetail {
     private async handleTrackClick(event: MouseEvent): Promise<void> {
         const row = (event.target as Element | null)?.closest<HTMLElement>('.track-row') ?? null;
         const index = this.getRowIndex(row);
-        const track = index === null ? null : this.model?.tracks[index];
+        const track = index === null ? null : this.filteredTracks[index];
         if (!track || index === null) {
             return;
         }
@@ -433,7 +433,7 @@ export class TrackCollectionDetail {
         }
         const row = (event.target as Element | null)?.closest<HTMLElement>('.track-row') ?? null;
         const index = this.getRowIndex(row);
-        const track = index === null ? null : this.model?.tracks[index];
+        const track = index === null ? null : this.filteredTracks[index];
         if (track && index !== null && this.model) {
             this.callbacks.onTrackPlayed(track, index, this.filteredTracks);
         }
@@ -442,7 +442,7 @@ export class TrackCollectionDetail {
     private handleTrackContextMenu(event: MouseEvent): void {
         const row = (event.target as Element | null)?.closest<HTMLElement>('.track-row') ?? null;
         const index = this.getRowIndex(row);
-        const track = index === null ? null : this.model?.tracks[index];
+        const track = index === null ? null : this.filteredTracks[index];
         if (!track || index === null || !this.model) {
             return;
         }
@@ -513,7 +513,7 @@ export class TrackCollectionDetail {
         }
         const selectAllLabel = this.container.querySelector<HTMLElement>('.collection-select-all span');
         if (selectAllLabel && this.model) {
-            bindLocalizedText(selectAllLabel, () => this.selectedTracks.size === this.model?.tracks.length ? t('messages:deselectAll') : t('messages:selectAll'), 'textContent');
+            bindLocalizedText(selectAllLabel, () => this.filteredTracks.length > 0 && this.selectedTracks.size === this.filteredTracks.length ? t('messages:deselectAll') : t('messages:selectAll'), 'textContent');
         }
     }
 

@@ -33,6 +33,7 @@ function inferAudioMimeType(filePath: string): string {
             return 'audio/mp4';
         case '.ogg':
         case '.oga':
+        case '.opus':
             return 'audio/ogg';
         case '.webm':
             return 'audio/webm';

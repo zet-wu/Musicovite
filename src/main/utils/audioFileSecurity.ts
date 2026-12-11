@@ -6,6 +6,7 @@ const ALLOWED_AUDIO_EXTENSIONS = new Set([
     '.wav',
     '.flac',
     '.ogg',
+    '.opus',
     '.m4a',
     '.aac',
     '.wma',
