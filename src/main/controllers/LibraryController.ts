@@ -5,6 +5,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import {BaseController, Controller, IpcHandle} from '../decorators/IpcHandler';
 import {
+    CURRENT_METADATA_VERSION,
     FAVORITES_PLAYLIST_ID,
     LibraryCacheManager,
     CachedTrack,
@@ -156,18 +157,19 @@ export class LibraryController extends BaseController {
                             const updated = this.libraryCacheManager.updateTrackInCache(
                                 track.filePath,
                                 {
-                                    title: metadata.title || track.title,
-                                    artist: metadata.artist || track.artist,
-                                    album: metadata.album || track.album,
+                                    title: metadata.title,
+                                    artist: metadata.artist,
+                                    album: metadata.album,
                                     duration: metadata.duration || track.duration,
                                     bitrate: metadata.bitrate ?? track.bitrate,
                                     sampleRate: metadata.sampleRate ?? track.sampleRate,
-                                    year: metadata.year ?? track.year,
+                                    year: metadata.year,
                                     genre: Array.isArray(metadata.genre)
                                         ? metadata.genre.join(', ')
-                                        : (metadata.genre ?? track.genre),
-                                    track: (metadata as any).track ?? track.track,
-                                    disc: (metadata as any).disc ?? track.disc,
+                                        : metadata.genre,
+                                    track: (metadata as any).track,
+                                    disc: (metadata as any).disc,
+                                    metadataVersion: CURRENT_METADATA_VERSION,
                                     ...this.extractExtendedTrackFields(metadata)
                                 },
                                 stats
@@ -874,6 +876,7 @@ export class LibraryController extends BaseController {
                         album: parsedMeta.album,
                         year: parsedMeta.year,
                         genre: Array.isArray(parsedMeta.genre) ? parsedMeta.genre.join(', ') : parsedMeta.genre,
+                        metadataVersion: CURRENT_METADATA_VERSION,
                         ...this.extractExtendedTrackFields(parsedMeta)
                     }, newStats);
                 } else if (hasFileTagUpdates) {
@@ -915,6 +918,9 @@ export class LibraryController extends BaseController {
                 return {
                     success: true,
                     updatedMetadata: cachedAfter ? {
+                        fileId: cachedAfter.fileId,
+                        fileSize: cachedAfter.fileSize,
+                        lastModified: cachedAfter.lastModified,
                         filePath,
                         title: cachedAfter.title,
                         artist: cachedAfter.artist,
