@@ -65,7 +65,7 @@ class PlayerFavoriteController {
         this.update(track);
         const result = await favoriteService.toggle(track);
         this.pending = false;
-        this.update(track);
+        this.update(this.currentTrack);
 
         if (!result.success) {
             appNotificationService.showError(result.error || t('messages:couldNotUpdateFavorites'));

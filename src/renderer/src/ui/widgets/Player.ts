@@ -226,8 +226,8 @@ class Player extends Component {
     }
 
     async updateTrackInfo(track: Track | null): Promise<void> {
-        await this.trackInfoController.updateTrackInfo(track);
         this.favoriteController.update(track);
+        await this.trackInfoController.updateTrackInfo(track);
     }
 
     updatePlayButton(): void {
