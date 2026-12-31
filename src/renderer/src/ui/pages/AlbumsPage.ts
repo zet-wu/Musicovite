@@ -1,3 +1,4 @@
+import {sortDirectionButton} from '@ui/components/SortDirectionButton';
 import {th, htmlT, t} from '@/shared/i18n';
 
 /**
@@ -436,12 +437,8 @@ class AlbumsPage extends Component {
                                 <option value="tracks" ${this.sortBy === 'tracks' ? 'selected' : ''} data-i18n="messages:byTrackCount">${th('messages:byTrackCount')}</option>
                                 <option value="year" ${this.sortBy === 'year' ? 'selected' : ''} data-i18n="messages:byYear">${th('messages:byYear')}</option>
                             </select>
+                            ${sortDirectionButton('album-sort-direction', this.sortBy, this.sortDirection)}
                         </div>
-                        <button class="sort-direction-btn" id="album-sort-direction" type="button"
-                                title="${th('common:sortToggle')}" data-i18n-title="common:sortToggle"
-                                aria-label="${th('common:sortToggle')}" data-i18n-aria-label="common:sortToggle">
-                            ${this.sortDirection === 'asc' ? '↑' : '↓'}
-                        </button>
                         <div class="search-inline">
                             <input type="text" id="album-query" value="${escapeHtmlAttribute(this.searchQuery)}" placeholder="${th('messages:searchAlbumsOrArtists')}" data-i18n-placeholder="messages:searchAlbumsOrArtists" />
                         </div>
@@ -559,6 +556,7 @@ class AlbumsPage extends Component {
         this.container.querySelector('#album-sort-direction')?.addEventListener('click', () => {
             this.sortAlbums(this.sortBy, this.sortDirection === 'asc' ? 'desc' : 'asc');
             this.render();
+            document.getElementById('album-sort-direction')?.focus({preventScroll: true});
         });
         // 搜索
         const q = this.container.querySelector('#album-query');

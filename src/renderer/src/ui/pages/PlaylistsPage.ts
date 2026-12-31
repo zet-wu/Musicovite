@@ -1,3 +1,4 @@
+import {sortDirectionButton} from '@ui/components/SortDirectionButton';
 import {th, htmlT, t, setLocalizedText} from '@/shared/i18n';
 
 import {Component} from "@ui/base/Component";
@@ -144,12 +145,8 @@ export class PlaylistsPage extends Component {
                                 <option value="tracks" ${this.sortBy === 'tracks' ? 'selected' : ''} data-i18n="messages:byTrackCount">${th('messages:byTrackCount')}</option>
                                 <option value="duration" ${this.sortBy === 'duration' ? 'selected' : ''} data-i18n="messages:byTotalDuration">${th('messages:byTotalDuration')}</option>
                             </select>
+                            ${sortDirectionButton('playlist-sort-direction', this.sortBy, this.sortDirection)}
                         </div>
-                        <button class="sort-direction-btn" id="playlist-sort-direction" type="button"
-                                title="${th('common:sortToggle')}" data-i18n-title="common:sortToggle"
-                                aria-label="${th('common:sortToggle')}" data-i18n-aria-label="common:sortToggle">
-                            ${this.sortDirection === 'asc' ? '↑' : '↓'}
-                        </button>
                         <div class="search-inline">
                             <input type="text" id="playlist-query" value="${this.escapeHtml(this.searchQuery)}" placeholder="${th('messages:searchPlaylists')}" data-i18n-placeholder="messages:searchPlaylists">
                         </div>
@@ -243,6 +240,7 @@ export class PlaylistsPage extends Component {
             this.sortDirection = this.sortDirection === 'asc' ? 'desc' : 'asc';
             this.sortPlaylists();
             this.render();
+            document.getElementById('playlist-sort-direction')?.focus({preventScroll: true});
         });
         const searchInput = this.container.querySelector<HTMLInputElement>('#playlist-query');
         searchInput?.addEventListener('input', () => {

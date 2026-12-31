@@ -16,6 +16,12 @@
   "createdAt": "创建于 {{date}}",
   "loadingFolder": "正在加载 {{name}} 中的歌曲...",
   "band": "频段 #{{id}}",
+  "sortAscending": "当前升序，切换为降序",
+  "sortDescending": "当前降序，切换为升序",
+  "sortTimeAscending": "当前从早到晚，切换为从晚到早",
+  "sortTimeDescending": "当前从晚到早，切换为从早到晚",
+  "sortCountAscending": "当前从少到多，切换为从多到少",
+  "sortCountDescending": "当前从多到少，切换为从少到多",
   "sortToggle": "切换排序方向",
   "creators_one": "{{count}} 位制作人",
   "creators_other": "{{count}} 位制作人"

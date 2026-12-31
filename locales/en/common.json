@@ -16,6 +16,12 @@
   "createdAt": "Created {{date}}",
   "loadingFolder": "Loading tracks in {{name}}...",
   "band": "Band #{{id}}",
+  "sortAscending": "Ascending, switch to descending",
+  "sortDescending": "Descending, switch to ascending",
+  "sortTimeAscending": "Oldest first, switch to newest first",
+  "sortTimeDescending": "Newest first, switch to oldest first",
+  "sortCountAscending": "Fewest first, switch to most first",
+  "sortCountDescending": "Most first, switch to fewest first",
   "sortToggle": "Toggle sort direction",
   "creators_one": "{{count}} creator",
   "creators_other": "{{count}} creators"

@@ -1,3 +1,4 @@
+import {sortDirectionButton} from '@ui/components/SortDirectionButton';
 import {th, htmlT, getLocale, t} from '@/shared/i18n';
 
 import type {LibraryDirectoryOverview} from '@api/types/electron';
@@ -202,9 +203,8 @@ export class FolderSourcesPage extends Component {
                                 <option value="bindings" ${this.sortBy === 'bindings' ? 'selected' : ''} data-i18n="messages:byBindingCount">${th('messages:byBindingCount')}</option>
                                 <option value="lastScan" ${this.sortBy === 'lastScan' ? 'selected' : ''} data-i18n="messages:byScanTime">${th('messages:byScanTime')}</option>
                             </select>
+                            ${sortDirectionButton('folder-source-sort-direction', this.sortBy, this.sortDirection)}
                         </div>
-                        <button class="sort-direction-btn" id="folder-source-sort-direction" type="button"
-                                aria-label="${th('common:sortToggle')}" data-i18n-aria-label="common:sortToggle">${this.sortDirection === 'asc' ? '↑' : '↓'}</button>
                         <div class="search-inline">
                             <input type="text" id="folder-source-query" value="${this.escapeHtml(this.searchQuery)}" placeholder="${th('messages:searchNamesOrPaths')}" data-i18n-placeholder="messages:searchNamesOrPaths">
                         </div>
@@ -308,6 +308,7 @@ export class FolderSourcesPage extends Component {
             this.sortDirection = this.sortDirection === 'asc' ? 'desc' : 'asc';
             this.sortDirectories();
             this.render();
+            document.getElementById('folder-source-sort-direction')?.focus({preventScroll: true});
         });
         this.listRoot.querySelector<HTMLInputElement>('#folder-source-query')?.addEventListener('input', event => {
             this.searchQuery = (event.target as HTMLInputElement).value;

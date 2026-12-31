@@ -60,7 +60,9 @@ export class ShortcutController {
         this.app.addManagedEventListener(document, 'keydown', async (event) => {
             const e = event as KeyboardEvent;
             const target = e.target as HTMLElement | null;
-            if (target?.tagName === 'INPUT' || target?.tagName === 'TEXTAREA') {
+            if (target?.matches('input, textarea, select')) return;
+            if (target?.matches('button') && (e.key === ' ' || e.key === 'Enter')
+                && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
                 return;
             }
 

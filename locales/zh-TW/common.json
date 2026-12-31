@@ -16,6 +16,12 @@
   "createdAt": "創建於 {{date}}",
   "loadingFolder": "正在載入 {{name}} 中的歌曲...",
   "band": "頻段 #{{id}}",
+  "sortAscending": "目前為遞增，切換為遞減",
+  "sortDescending": "目前為遞減，切換為遞增",
+  "sortTimeAscending": "目前由早到晚，切換為由晚到早",
+  "sortTimeDescending": "目前由晚到早，切換為由早到晚",
+  "sortCountAscending": "目前由少到多，切換為由多到少",
+  "sortCountDescending": "目前由多到少，切換為由少到多",
   "sortToggle": "切換排序方向",
   "creators_one": "{{count}} 位製作人",
   "creators_other": "{{count}} 位製作人"

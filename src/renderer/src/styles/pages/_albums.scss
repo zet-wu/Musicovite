@@ -120,15 +120,41 @@
     font-size: 14px;
   }
 
+  .albumsx-toolbar .right.cluster {
+    flex-wrap: wrap;
+    gap: var(--spacing-sm);
+  }
+
+  .select {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+
   .sort-direction-btn {
-    width: 32px;
-    height: 32px;
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-md);
-    background: var(--color-body-bg);
-    color: var(--color-text);
+    display: inline-grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    color: var(--color-primary);
+    background: rgba(var(--color-primary-rgb), 0.10);
     cursor: pointer;
-    font-size: 18px;
+
+    &:hover { background: rgba(var(--color-primary-rgb), 0.16); }
+    &:active { background: rgba(var(--color-primary-rgb), 0.22); }
+    &:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+  }
+
+  @media (max-width: 920px) {
+    .right.cluster .search-inline {
+      order: 1;
+      flex-basis: 100%;
+
+      input { width: 100%; box-sizing: border-box; }
+    }
   }
 
   /* 专辑网格 */

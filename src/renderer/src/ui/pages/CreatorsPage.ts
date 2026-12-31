@@ -1,3 +1,4 @@
+import {sortDirectionButton} from '@ui/components/SortDirectionButton';
 import {th, htmlT, t} from '@/shared/i18n';
 
 /**
@@ -354,12 +355,8 @@ class CreatorsPage extends Component {
                                 <option value="name" ${this.sortBy === 'name' ? 'selected' : ''} data-i18n="messages:byCreatorName">${th('messages:byCreatorName')}</option>
                                 <option value="tracks" ${this.sortBy === 'tracks' ? 'selected' : ''} data-i18n="messages:byTrackCount">${th('messages:byTrackCount')}</option>
                             </select>
+                            ${sortDirectionButton('creator-sort-direction', this.sortBy, this.sortDirection)}
                         </div>
-                        <button class="sort-direction-btn" id="creator-sort-direction" type="button"
-                                title="${th('common:sortToggle')}" data-i18n-title="common:sortToggle"
-                                aria-label="${th('common:sortToggle')}" data-i18n-aria-label="common:sortToggle">
-                            ${this.sortDirection === 'asc' ? '↑' : '↓'}
-                        </button>
                         <div class="search-inline">
                             <input type="text" id="creator-search" value="${this.escapeHtml(this.searchQuery)}" placeholder="${th('messages:searchCreators')}" data-i18n-placeholder="messages:searchCreators">
                         </div>
@@ -450,6 +447,7 @@ class CreatorsPage extends Component {
             libraryPageDataService.sortCreators(this.creators, this.sortBy, this.sortDirection);
             this.applySearchFilter(false);
             this.renderCreatorsList();
+            document.getElementById('creator-sort-direction')?.focus({preventScroll: true});
         });
 
         const roleBtn = this.container.querySelector<HTMLButtonElement>('#creator-role-filter-btn');
