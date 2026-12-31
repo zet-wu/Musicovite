@@ -139,7 +139,7 @@
     padding: 0;
     border: 0;
     border-radius: 50%;
-    color: var(--color-primary);
+    color: color-mix(in srgb, var(--color-primary) 52%, var(--color-text));
     background: rgba(var(--color-primary-rgb), 0.10);
     cursor: pointer;
 
