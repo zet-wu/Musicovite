@@ -1494,7 +1494,7 @@
                 fill: #e53e3e;
               }
 
-              &.like-btn.active .icon {
+              &.like-btn[aria-pressed="true"] .icon {
                 fill: #e53e3e;
               }
 

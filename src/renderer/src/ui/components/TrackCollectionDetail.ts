@@ -1,3 +1,5 @@
+import {appNotificationService} from '@/features/appShell/service';
+import {favoriteButton} from '@ui/components/FavoriteButton';
 import {bindLocalizedText, htmlT, t, th} from '@/shared/i18n';
 
 import type {Track} from "@api/types/library";
@@ -74,6 +76,7 @@ export class TrackCollectionDetail {
     private model: TrackCollectionDetailModel | null = null;
     private filteredTracks: Track[] = [];
     private searchQuery = '';
+    private readonly favoriteUnsubscribe: Unsubscribe;
     private readonly libraryFilterUnsubscribe: Unsubscribe;
     private rows: TrackCollectionRow[] = [];
     private readonly selectedTracks = new Set<number>();
@@ -116,6 +119,13 @@ export class TrackCollectionDetail {
                     this.render(true);
                 }
             });
+        this.favoriteUnsubscribe = favoriteService.onChanged(({trackIds}) => {
+            if (!this.model) return;
+            const changed = new Set(trackIds);
+            for (const row of this.rows) {
+                if (row.track.fileId && changed.has(row.track.fileId)) this.surface.invalidateItem(row.key);
+            }
+        });
         this.libraryFilterUnsubscribe = libraryFilterService.onFilterChanged(() => {
             if (this.model) {
                 this.recomputeFilteredTracks();
@@ -172,6 +182,7 @@ export class TrackCollectionDetail {
         this.hide();
         this.coverPreferenceUnsubscribe();
         this.networkPreferenceUnsubscribe();
+        this.favoriteUnsubscribe();
         this.libraryFilterUnsubscribe();
         this.coverLoadQueue.destroy();
     }
@@ -393,10 +404,7 @@ export class TrackCollectionDetail {
                 <div class="track-cell cell-album"><span class="album-name">${this.escapeHtml(track.album || t('messages:unknownAlbum'))}</span></div>
                 <div class="track-cell cell-duration"><span class="duration-text">${this.formatDuration(track.duration)}</span></div>
                 <div class="track-cell cell-actions">
-                    <button class="track-action-btn like-btn ${liked ? 'active' : ''}" data-action="like"
-                            type="button" aria-pressed="${liked}" title="${liked ? t('messages:removeFromFavorites') : t('app:favorites')}">
-                        <svg class="icon" viewBox="0 0 24 24"><path d="M12,21.35L10.55,20.03C5.4,16.36 2,13.27 2,9.5 2,6.41 4.42,4 7.5,4C9.24,4 10.91,4.81 12,6.08C13.09,4.81 14.76,4 16.5,4C19.58,4 22,6.41 22,9.5 22,13.27 18.6,16.36 13.45,21.03L12,21.35Z"/></svg>
-                    </button>
+                    <div class="track-actions">${favoriteButton(liked)}</div>
                 </div>
             </div>
         `;
@@ -411,9 +419,8 @@ export class TrackCollectionDetail {
         }
 
         if ((event.target as Element).closest('[data-action="like"]')) {
-            await favoriteService.toggle(track);
-            const row = this.rows[index];
-            if (row) this.surface.invalidateItem(row.key);
+            const result = await favoriteService.toggle(track);
+            if (!result.success) appNotificationService.showError(result.error || t('messages:couldNotUpdateFavorites'));
             return;
         }
 
