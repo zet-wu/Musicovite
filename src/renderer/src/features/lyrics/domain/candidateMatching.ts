@@ -103,7 +103,7 @@ function normalizeBase(value: string): string {
         .trim();
 }
 
-function normalizeVariants(value: string): string[] {
+export function normalizeVariants(value: string): string[] {
     const raw = value.normalize('NFKC').toLocaleLowerCase().trim();
     const withoutBracketSuffix = raw.replace(/\s*[([（【].*[)\]）】]\s*$/, '').trim();
     const base = normalizeBase(raw);

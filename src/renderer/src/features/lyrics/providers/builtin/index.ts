@@ -1,4 +1,5 @@
 import {LyricsProviderRegistry} from '../LyricsProviderRegistry';
+import {CatalogLyricsProvider} from './CatalogLyricsProvider';
 import {AmllLyricsProvider} from './AmllLyricsProvider';
 import {KugouLyricsProvider} from './KugouLyricsProvider';
 import {NeteaseLyricsProvider} from './NeteaseLyricsProvider';
@@ -10,6 +11,8 @@ export function createBuiltinLyricsProviderRegistry(): LyricsProviderRegistry {
     registry.register(new NeteaseLyricsProvider());
     registry.register(new QqMusicLyricsProvider());
     registry.register(new KugouLyricsProvider());
+    registry.register(new CatalogLyricsProvider('lunabeat'));
+    registry.register(new CatalogLyricsProvider('lazulite'));
     return registry;
 }
 

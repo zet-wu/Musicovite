@@ -111,7 +111,7 @@ export class LyricsService {
                 localFallback = document;
             } catch (error) { console.warn('⚠️ Lyrics: 外置歌词解析失败', error); }
         }
-        const searchResults = await new LyricsSearchService(this.providers).searchAll(query, signal);
+        const searchResults = await new LyricsSearchService(this.providers).searchAutomatic(query, signal);
         signal.throwIfAborted();
         const candidates: Array<{candidate: LyricsCandidate; document?: LyricsDocument}> = embedded
             .filter(item => !item.stpp && item.preview)
@@ -220,7 +220,7 @@ export class LyricsService {
         } else {
             const provider = this.providers.get(source.providerId);
             if (!provider) throw new Error(t('messages:unknownLyricsSource'));
-            const candidate = (await provider.search(query, signal))
+            const candidate = (await provider.search(query, signal, true))
                 .find(item => item.candidateId === source.candidateId);
             if (!candidate) throw new Error(t('audit:candidateUnavailable'));
             document = await this.fetchCandidate(query, candidate, signal);

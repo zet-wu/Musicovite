@@ -107,6 +107,7 @@
 
   &__tabs {
     display: flex;
+    flex-wrap: wrap;
     gap: 6px;
     padding: 10px var(--spacing-lg);
     overflow-x: auto;
@@ -232,6 +233,8 @@
     font-size: 13px;
     color: var(--color-text-secondary);
   }
+
+  &__details { display: contents; }
 
   &__badges {
     display: flex;

@@ -28,6 +28,7 @@ export interface LyricsCandidate {
     identityScore: number;
     qualityScore: number;
     capabilities?: LyricsCapabilities;
+    grade?: 'S' | 'A' | 'B' | 'C';
     providerData?: unknown;
 }
 

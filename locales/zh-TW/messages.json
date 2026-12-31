@@ -1,4 +1,10 @@
 {
+  "gradeS": "人工精校",
+  "gradeA": "AI 精製",
+  "gradeB": "自動高信賴度",
+  "gradeC": "自動基礎",
+  "catalogInvalid": "歌詞目錄或檔案驗證失敗",
+  "catalogCached": "目前使用快取目錄，可手動重新整理",
   "unknownTitle": "未知標題",
   "unknownAlbum": "未知專輯",
   "removeFromFavorites": "取消收藏",

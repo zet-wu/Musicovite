@@ -54,7 +54,7 @@ export class LyricsSourcePicker {
                     <aside class="lyrics-source-picker__preview"><p data-i18n="messages:selectACandidateToPreview">${th('messages:selectACandidateToPreview')}</p></aside>
                 </div>
                 <footer class="lyrics-source-picker__footer">
-                    <span class="lyrics-source-picker__status"></span>
+                    <span class="lyrics-source-picker__status" role="status"></span>
                     <div>
                         <button type="button" data-action="auto" data-i18n="messages:matchAutomaticallyAgain">${th('messages:matchAutomaticallyAgain')}</button>
                         <button type="button" data-action="clear" data-i18n="messages:clearManualBinding">${th('messages:clearManualBinding')}</button>
@@ -223,12 +223,15 @@ export class LyricsSourcePicker {
             if (paragraph) bindLocalizedText(paragraph, () => result.error ?? t('messages:searchFailed'), 'textContent');
             return;
         }
+        if (result.usingCache) this.setStatus(t('messages:catalogCached'));
         if (result.candidates.length === 0) {
             this.content.innerHTML = `<div class="lyrics-source-picker__empty" data-i18n="messages:noLyricsCandidatesFound">${th('messages:noLyricsCandidatesFound')}</div>`;
             return;
         }
         this.content.replaceChildren(...result.candidates.map(candidate => this.createCandidateRow(candidate)));
-        void this.inspectCandidates(result.providerId, result.candidates);
+        if (!lyricsProviderRegistry.get(result.providerId)?.manualOnly) {
+            void this.inspectCandidates(result.providerId, result.candidates);
+        }
     }
 
     private createCandidateRow(candidate: LyricsCandidate): HTMLElement {
@@ -242,6 +245,16 @@ export class LyricsSourcePicker {
         bindLocalizedText(row.querySelector('p')!, () => `${candidate.artists.join(' / ') || t('app:unknownArtist')} · ${candidate.album || t('messages:unknownAlbum')} · ${duration}`, 'textContent');
         setLocalizedText(row.querySelector('.lyrics-candidate__score')!, 'dynamic:matchScore', {score: candidate.identityScore}, 'textContent');
         const preview = this.previewCache.get(candidateKey(candidate));
+        if (candidate.grade) {
+            const level = candidate.grade;
+            const grade = document.createElement('span');
+            grade.className = 'badge';
+            bindLocalizedText(grade, () => `${level} · ${t(`messages:grade${level}`)}`);
+            const badges = row.querySelector('.lyrics-candidate__badges')!;
+            const details = document.createElement('span');
+            details.className = 'lyrics-candidate__details';
+            badges.append(grade, details);
+        }
         if (preview) this.renderCandidateBadges(row, preview);
         return row;
     }
@@ -368,7 +381,7 @@ export class LyricsSourcePicker {
     }
 
     private renderBadgeLabels(row: HTMLElement, getLabels: () => string[]): void {
-        const badges = row.querySelector('.lyrics-candidate__badges');
+        const badges = row.querySelector('.lyrics-candidate__details') ?? row.querySelector('.lyrics-candidate__badges');
         if (!badges) return;
         badges.replaceChildren(...getLabels().map((_label, index) => {
             const badge = document.createElement('span');
@@ -380,7 +393,7 @@ export class LyricsSourcePicker {
 
     private updateCandidateError(candidate: LyricsCandidate, error: unknown): void {
         const row = this.findCandidateRow(candidate);
-        const badges = row?.querySelector('.lyrics-candidate__badges');
+        const badges = row?.querySelector('.lyrics-candidate__details') ?? row?.querySelector('.lyrics-candidate__badges');
         if (!badges) return;
         const badge = document.createElement('span');
         badge.className = 'badge error';
@@ -413,7 +426,7 @@ export class LyricsSourcePicker {
             if (!controller) return;
             try {
                 resolved = await this.resolveCandidate(this.query, candidate, controller.signal);
-                this.updateCandidateBadges(candidate, resolved);
+                if (!controller.signal.aborted && this.activeTab === candidate.providerId) this.updateCandidateBadges(candidate, resolved);
             } catch (error) {
                 if (!controller.signal.aborted && this.selectedCandidate === candidate) this.preview.textContent = error instanceof Error ? error.message : String(error);
                 return;
@@ -507,14 +520,17 @@ export class LyricsSourcePicker {
         this.selectedCandidate = null;
         this.getActionButton('apply').disabled = true;
         this.preview.innerHTML = `<p data-i18n="messages:selectACandidateToPreview">${th('messages:selectACandidateToPreview')}</p>`;
+        for (const candidate of this.searchResults.get(provider.id)?.candidates ?? []) {
+            this.previewCache.delete(candidateKey(candidate));
+        }
         const controller = this.searchController ?? new AbortController();
         this.searchController = controller;
         this.searchResults.set(provider.id, {providerId: provider.id, displayName: provider.displayName, state: 'loading', candidates: []});
         this.renderActiveTab();
-        void lyricsSearchService.searchProvider(provider.id, this.query, controller.signal).then(result => {
+        void lyricsSearchService.searchProvider(provider.id, this.query, controller.signal, true).then(result => {
             if (controller.signal.aborted) return;
             this.searchResults.set(provider.id, result);
-            this.renderActiveTab();
+            if (this.activeTab === provider.id) this.renderActiveTab();
         }).catch(() => undefined);
     }
 

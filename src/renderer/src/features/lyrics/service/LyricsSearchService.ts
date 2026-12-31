@@ -10,6 +10,7 @@ export interface ProviderSearchResult {
     state: ProviderSearchState;
     candidates: LyricsCandidate[];
     error?: string;
+    usingCache?: boolean;
 }
 
 export class LyricsSearchService {
@@ -18,15 +19,16 @@ export class LyricsSearchService {
     async searchProvider(
         providerId: string,
         query: TrackLyricsQuery,
-        signal: AbortSignal
+        signal: AbortSignal,
+        refresh = false
     ): Promise<ProviderSearchResult> {
         const provider = this.registry.get(providerId);
         if (!provider) {
             return {providerId, displayName: providerId, state: 'error', candidates: [], error: t('messages:unknownLyricsSource')};
         }
         try {
-            const candidates = await provider.search(query, signal);
-            return {providerId, displayName: provider.displayName, state: 'success', candidates};
+            const candidates = await provider.search(query, signal, refresh);
+            return {providerId, displayName: provider.displayName, state: 'success', candidates, usingCache: provider.usingCache};
         } catch (error) {
             if (signal.aborted) throw error;
             return {
@@ -39,7 +41,7 @@ export class LyricsSearchService {
         }
     }
 
-    async searchAll(query: TrackLyricsQuery, signal: AbortSignal): Promise<ProviderSearchResult[]> {
-        return Promise.all(this.registry.list().map(provider => this.searchProvider(provider.id, query, signal)));
+    async searchAutomatic(query: TrackLyricsQuery, signal: AbortSignal): Promise<ProviderSearchResult[]> {
+        return Promise.all(this.registry.list().filter(provider => !provider.manualOnly).map(provider => this.searchProvider(provider.id, query, signal)));
     }
 }

@@ -32,7 +32,7 @@ Musicovite 在内部和本地持久化时统一使用 **TTML** 格式，播放�
 
 - `features/lyrics/domain/`：TTML 文档结构、来源、候选和查询类型定义。
 - `features/lyrics/format/`：各格式转 TTML、辅助轨（翻译/音译）合并和 KRC 适配。
-- `features/lyrics/providers/`：在线歌词接口定义及四个内置实现（AMLL、网易云、QQ 音乐、酷狗）。
+- `features/lyrics/providers/`：在线歌词接口定义及六个内置实现（AMLL、网易云、QQ 音乐、酷狗、LunaBeat、Lazulite）。
 - `features/lyrics/sources/`：本地外置歌词与音频内嵌歌词读取。
 - `features/lyrics/service/`：自动匹配优先级、搜索会话、请求取消和候选应用。
 - `features/lyrics/ui/`：AMLL Core 挂载生命周期与统一来源选择器。
@@ -53,14 +53,15 @@ Musicovite 在内部和本地持久化时统一使用 **TTML** 格式，播放�
    - 本地或内嵌已有逐字歌词 → 直接使用。
    - 本地或内嵌只有逐行歌词 → 联网查找，如果在线逐字歌词的匹配分数达标则优先用在线版，否则保留本地/内嵌版本。
 
-四个在线 provider 统一实现 `search` / `fetch` 并支持 `AbortSignal`：切歌或关闭选择器时立即取消旧请求，单个平台报错不影响播放或其他平台。桌面歌词的在线加载不会阻塞切歌，旧歌曲晚到的结果会被直接丢弃。
+六个在线 provider 统一实现 `search` / `fetch` 并支持 `AbortSignal`：切歌或关闭选择器时立即取消旧请求，单个平台报错不影响播放或其他平台。桌面歌词的在线加载不会阻塞切歌，旧歌曲晚到的结果会被直接丢弃。
 
 在线请求不从渲染进程直接跨域发出，而是经主进程的歌词专用域名白名单通道转发，仅放行已登记域名、GET/POST 和白名单请求头，并保留取消能力：
 
+- **LunaBeat 和 Lazulite** 仅用于手动选择。来源选择器按歌名在本地目录查找，再按现有规则给候选评分。两个目录分别存放在 IndexedDB，首次使用下载并核对 SHA-256，有缓存时先使用缓存，超过六小时再后台检查版本。手动刷新会立即检查。选中候选才请求并校验 TTML，Lazulite 的制作等级只用于展示。
 - **酷狗**：优先使用 `mobiles.kugou.com` 搜索，失败或无结果时回退 `songsearch.kugou.com` 网页接口，主备候选按歌曲 hash 去重。
 - **QQ 音乐**：优先走 `musicu.fcg` 的 `music.search.SearchCgiService`，遇到业务错误或空结果时回退到 `search_for_qq_cp`；获取歌词优先走 `musicu`，失败时回退网页接口。
 
-统一来源选择器可以从单曲右键菜单或播放详情页歌词区右键菜单打开，按“当前 / 本地 / 内嵌 / 四个在线平台”分别展示各自的加载和错误状态。
+统一来源选择器可以从单曲右键菜单或播放详情页歌词区右键菜单打开，按“当前 / 本地 / 内嵌 / 六个在线平台”分别展示各自的加载和错误状态。
 
 显示样式方面，AMLL 默认跟随主题的 `--color-text`，也可在设置页自定义颜色；翻译、罗马音和 TTML Ruby 注音均可单独开关。这些开关只影响传给 AMLL Core 的渲染数据，不会修改已保存的 TTML 文件。
 

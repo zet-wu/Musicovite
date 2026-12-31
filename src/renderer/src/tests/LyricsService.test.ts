@@ -507,7 +507,8 @@ describe('LyricsService', () => {
             search: vi.fn().mockRejectedValue(new Error('timeout'))
         });
 
-        const results = await new LyricsSearchService(registry).searchAll(
+        registry.register({id: 'manual', displayName: 'Manual', manualOnly: true, search: async () => [], fetch: vi.fn()});
+        const results = await new LyricsSearchService(registry).searchAutomatic(
             {trackId: 'track-1', title: 'Song', artists: ['Artist']},
             new AbortController().signal
         );

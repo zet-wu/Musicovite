@@ -308,6 +308,8 @@ export class LyricsController extends BaseController {
 
 const PROVIDER_HOSTS = new Set([
     'amlldb.bikonoo.com',
+    'ttml.uzewt.de',
+    '2755337087.github.io',
     'music.163.com',
     'c.y.qq.com',
     'i.y.qq.com',

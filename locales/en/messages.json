@@ -1,4 +1,10 @@
 {
+  "gradeS": "Manually reviewed",
+  "gradeA": "AI refined",
+  "gradeB": "High-confidence automatic",
+  "gradeC": "Basic automatic",
+  "catalogInvalid": "Lyrics catalog or file verification failed",
+  "catalogCached": "Using cached catalog. Refresh to check for updates.",
   "unknownTitle": "Unknown title",
   "unknownAlbum": "Unknown album",
   "removeFromFavorites": "Remove from favorites",
